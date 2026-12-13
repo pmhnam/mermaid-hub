@@ -16,6 +16,8 @@
   import { setupVisualDragging } from '$/visual/drag';
   import { layoutEngineFromDocument, type VisualLayout } from '$/visual/layout';
   import CanvasTools from './CanvasTools.svelte';
+  import VisualEditLayer from './VisualEditLayer.svelte';
+  import { adapterFor } from '$/visual/edit';
   import { CanvasModel, type CanvasDocument } from '$/visual/canvasModel.svelte';
   import { previewErEdges } from '$/visual/erEdges';
   import { drawArrangeGroups } from '$/visual/arrangeGroups';
@@ -85,6 +87,8 @@
     void editable;
     untrack(() => canvas.syncSelection());
   });
+  // Diagram types with an adapter can be edited on the canvas itself.
+  const canEditOnCanvas = $derived(editable && !rough && Boolean(adapterFor(canvas.type)));
 
   // Set up panZoom state observer to update the store when pan/zoom changes
   const setupPanZoomObserver = () => {
@@ -293,17 +297,25 @@
     shouldShowGrid && `grid-bg-${mode.current}`
   ]}>
   <div id="container" bind:this={container} class="absolute inset-0 overflow-hidden"></div>
-  {#if !rough && hasRenderedDiagram && (canvas.graph.nodes.length || toolbarStart || toolbarEnd)}<CanvasTools
+  {#if !rough && hasRenderedDiagram && (canvas.graph.nodes.length || canEditOnCanvas || toolbarStart || toolbarEnd)}<CanvasTools
       model={canvas}
       {editable}
       {onComment}
       {toolbarStart}
       {toolbarEnd} />{/if}
+  {#if !rough && hasRenderedDiagram}
+    <VisualEditLayer
+      model={canvas}
+      root={container}
+      enabled={editable}
+      locked={validatedState.current.error !== undefined}
+      {onSourceSelect} />
+  {/if}
   {#if onSourceSelect && !rough && hasRenderedDiagram && !canvas.selected.length && !canvas.presenting}
     <div
       class="pointer-events-none absolute bottom-14 left-1/2 max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-md border bg-background/90 px-2 py-1 text-center text-xs text-muted-foreground shadow-sm">
       {editable ? 'Drag entities to move · ' : ''}Scroll to zoom · Hold Space + drag to pan ·
-      Double-click to open source
+      {canEditOnCanvas ? 'Double-click to edit text' : 'Double-click to open source'}
     </div>
     <span class="sr-only" role="status">{navigationMessage}</span>
   {/if}
@@ -343,6 +355,11 @@
   #view :global(path.canvas-related) {
     stroke: #0284c7 !important;
     /* ER cardinality markers scale with stroke width; highlight without enlarging them. */
+    filter: drop-shadow(0 0 1px #0284c7);
+  }
+  #view :global(path[data-ve-selected]),
+  #view :global(line[data-ve-selected]) {
+    stroke: #0284c7 !important;
     filter: drop-shadow(0 0 1px #0284c7);
   }
   #view :global(.canvas-dimmed) {

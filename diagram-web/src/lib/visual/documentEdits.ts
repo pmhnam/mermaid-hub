@@ -1,6 +1,7 @@
 import { parseDocument } from 'yaml';
 import { buildSourceNavigationIndex } from '$/util/sourceNavigationIndex';
 import type { CanvasDocument } from './canvasModel.svelte';
+import type { VisualLayout } from './layout';
 
 export const replaceSourceRange = (
   code: string,
@@ -72,4 +73,52 @@ export const themeDocument = (
     code = `---\n${yaml.toString()}---${code.slice(frontmatter[0].length)}`;
   }
   return { code, config: JSON.stringify(config, null, 2) };
+};
+
+/** Carries saved positions, edge routes and group assignments over to a renamed node. */
+export const renameLayoutNode = (
+  layout: VisualLayout,
+  oldName: string,
+  nextName: string
+): VisualLayout => {
+  const offsets = Object.fromEntries(
+    Object.entries(layout.offsets).map(([key, value]) => [key === oldName ? nextName : key, value])
+  );
+  const edgeRoutes = layout.edgeRoutes
+    ? Object.fromEntries(
+        Object.entries(layout.edgeRoutes).map(([key, points]) => {
+          try {
+            const parts: unknown = JSON.parse(key);
+            if (Array.isArray(parts) && parts.length === 3)
+              return [
+                JSON.stringify([
+                  parts[0] === oldName ? nextName : parts[0],
+                  parts[1] === oldName ? nextName : parts[1],
+                  parts[2]
+                ]),
+                points
+              ];
+          } catch {
+            /* Keep keys from older documents intact. */
+          }
+          return [key, points];
+        })
+      )
+    : undefined;
+  return {
+    ...layout,
+    ...(edgeRoutes ? { edgeRoutes } : {}),
+    offsets,
+    ...(layout.arrangement
+      ? {
+          arrangement: {
+            ...layout.arrangement,
+            assignments: layout.arrangement.assignments.map((assignment) => ({
+              ...assignment,
+              tableId: assignment.tableId === oldName ? nextName : assignment.tableId
+            }))
+          }
+        }
+      : {})
+  };
 };

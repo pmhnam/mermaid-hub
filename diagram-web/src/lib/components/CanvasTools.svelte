@@ -3,7 +3,12 @@
   import { SvelteMap } from 'svelte/reactivity';
   import type { CanvasModel } from '$/visual/canvasModel.svelte';
   import type { CanvasViewport } from '$/util/panZoom';
-  import { renameErEntity, replaceSourceRange, themeDocument } from '$/visual/documentEdits';
+  import {
+    renameErEntity,
+    renameLayoutNode,
+    replaceSourceRange,
+    themeDocument
+  } from '$/visual/documentEdits';
   import { SOURCE_SELECTION_EVENT, type SourceCursor } from '$/util/canvasEvents';
   import CanvasMinimap from './CanvasMinimap.svelte';
   import ExportDialog from '$/product/ExportDialog.svelte';
@@ -89,56 +94,11 @@
         : item.range
           ? replaceSourceRange(model.code, item.range.start, item.range.end, text)
           : model.code;
-      const oldName = item.nodeIds[0];
-      const offsets = Object.fromEntries(
-        Object.entries(model.layout.offsets).map(([key, value]) => [
-          key === oldName ? nextName : key,
-          value
-        ])
-      );
-      const edgeRoutes = model.layout.edgeRoutes
-        ? Object.fromEntries(
-            Object.entries(model.layout.edgeRoutes).map(([key, points]) => {
-              try {
-                const parts: unknown = JSON.parse(key);
-                if (Array.isArray(parts) && parts.length === 3)
-                  return [
-                    JSON.stringify([
-                      parts[0] === oldName ? nextName : parts[0],
-                      parts[1] === oldName ? nextName : parts[1],
-                      parts[2]
-                    ]),
-                    points
-                  ];
-              } catch {
-                /* Keep keys from older documents intact. */
-              }
-              return [key, points];
-            })
-          )
-        : undefined;
       const applied = await model.editDocument({
         code,
         config: model.config,
         ...(rename
-          ? {
-              visualLayout: {
-                ...model.layout,
-                ...(edgeRoutes ? { edgeRoutes } : {}),
-                offsets,
-                ...(model.layout.arrangement
-                  ? {
-                      arrangement: {
-                        ...model.layout.arrangement,
-                        assignments: model.layout.arrangement.assignments.map((assignment) => ({
-                          ...assignment,
-                          tableId: assignment.tableId === oldName ? nextName : assignment.tableId
-                        }))
-                      }
-                    }
-                  : {})
-              }
-            }
+          ? { visualLayout: renameLayoutNode(model.layout, item.nodeIds[0], nextName) }
           : {})
       });
       if (applied && rename) model.selected = [nextName];
