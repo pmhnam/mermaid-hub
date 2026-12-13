@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apply, parse, type SequenceOp } from './sequence';
+import { apply, bind, parse, type SequenceOp } from './sequence';
 import { applyEdits } from './textEdits';
 
 const run = (source: string, op: SequenceOp) => {
@@ -111,5 +111,44 @@ describe('sequence adapter', () => {
     expect(text).toBe(
       'sequenceDiagram\n    participant A as Alice\n    loop Every minute\n    end\n'
     );
+  });
+
+  it('bind tags the text of every message, including text that wraps', () => {
+    const src = [
+      'sequenceDiagram',
+      '    A->>B: Upload<br/>report.xlsx',
+      '    B-->>A: Done',
+      '    A->>A: Parse'
+    ].join('\n');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    // Mermaid draws the text lines of a message right before its line.
+    svg.innerHTML = [
+      '<text class="messageText">Upload</text><text class="messageText">report.xlsx</text>',
+      '<line data-et="message" data-from="A" data-to="B"></line>',
+      '<text class="messageText">Done</text>',
+      '<line data-et="message" data-from="B" data-to="A"></line>',
+      '<text class="messageText">Parse</text>',
+      '<path data-et="message" data-from="A" data-to="A"></path>'
+    ].join('');
+    bind(svg, parse(src));
+
+    const tagged = (index: number): Element[] =>
+      [...svg.querySelectorAll(`[data-ve-kind="message"][data-ve-id="${index}"]`)].filter(
+        (el) => !el.hasAttribute('data-ve-hit')
+      );
+    const wrapped = tagged(0).find((el) => el.localName === 'g');
+    expect(wrapped?.textContent).toBe('Uploadreport.xlsx');
+    expect(tagged(1).map((el) => el.localName)).toEqual(['text', 'line']);
+    expect(tagged(2).map((el) => el.localName)).toEqual(['text', 'path']);
+    for (const text of svg.querySelectorAll('text.messageText'))
+      expect(text.closest('[data-ve-kind="message"]')).not.toBeNull();
+  });
+
+  it('bind leaves message text alone when the drawing does not match the code', () => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.innerHTML =
+      '<text class="messageText">Hi</text><line data-et="message" data-from="A" data-to="B"></line>';
+    bind(svg, parse('sequenceDiagram\n    A->>B: Hi\n    B->>A: Bye'));
+    expect(svg.querySelector('[data-ve-kind="message"]')).toBeNull();
   });
 });

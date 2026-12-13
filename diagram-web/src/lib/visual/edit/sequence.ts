@@ -469,6 +469,41 @@ export const describe = (
   return null;
 };
 
+/**
+ * The text of every message, as the elements Mermaid drew for it. A message
+ * that wraps (`<br/>`) gets one `<text>` per line, all of them right before
+ * the line of the message itself.
+ */
+const messageTexts = (svg: SVGSVGElement, count: number): Element[][] => {
+  const perMessage: Element[][] = [];
+  let lines: Element[] = [];
+  for (const el of svg.querySelectorAll('text.messageText, [data-et="message"]')) {
+    if (el.matches('text.messageText')) lines.push(el);
+    else {
+      perMessage.push(lines);
+      lines = [];
+    }
+  }
+  if (!lines.length && perMessage.length === count) return perMessage;
+  // Unknown drawing order: only trust a plain one-to-one match.
+  const texts = [...svg.querySelectorAll('text.messageText')];
+  return texts.length === count ? texts.map((el) => [el]) : [];
+};
+
+/** Lines of one message are grouped, so the selection hugs the whole text. */
+const markMessageText = (lines: Element[], index: number): void => {
+  const [first] = lines;
+  const adjacent = lines.every((el, i) => i === 0 || lines[i - 1].nextElementSibling === el);
+  if (lines.length < 2 || !adjacent || !first.parentNode) {
+    for (const el of lines) mark(el, 'message', index);
+    return;
+  }
+  const group = first.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'g');
+  first.parentNode.insertBefore(group, first);
+  group.append(...lines);
+  mark(group, 'message', index);
+};
+
 export const bind = (svg: SVGSVGElement, model: SequenceModel): void => {
   svg.querySelectorAll('[data-et="participant"]').forEach((el) => {
     const id = el.getAttribute('data-id');
@@ -495,8 +530,7 @@ export const bind = (svg: SVGSVGElement, model: SequenceModel): void => {
     );
   if (!consistent) return;
 
-  const texts = [...svg.querySelectorAll('text.messageText')];
-  if (texts.length === messages.length) texts.forEach((el, i) => mark(el, 'message', i));
+  messageTexts(svg, messages.length).forEach((lines, i) => markMessageText(lines, i));
   messages.forEach((el, i) => {
     mark(el, 'message', i);
     addHitArea(el, 'message', i);
