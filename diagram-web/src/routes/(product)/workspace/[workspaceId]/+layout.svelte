@@ -9,6 +9,7 @@
   import { isFavorite, provideWorkspace } from '$lib/product/workspace.svelte';
   import { auth } from '$lib/product/auth.svelte';
   import { ApiError } from '$lib/product/api';
+  import McpAccessDialog from '$lib/product/McpAccessDialog.svelte';
   import {
     folderDescendantIds,
     folderPath,
@@ -26,6 +27,7 @@
   import { SvelteSet } from 'svelte/reactivity';
   import ChevronRight from '~icons/material-symbols/chevron-right-rounded';
   import CollapseIcon from '~icons/material-symbols/keyboard-double-arrow-left-rounded';
+  import AiToolsIcon from '~icons/material-symbols/smart-toy-outline-rounded';
   import DiagramIcon from '~icons/material-symbols/account-tree-outline-rounded';
   import FavoriteIcon from '~icons/material-symbols/favorite-outline-rounded';
   import HomeIcon from '~icons/material-symbols/home-outline-rounded';
@@ -48,6 +50,7 @@
     wasEditing = editing;
   });
   let sqlImportOpen = $state(false);
+  let mcpOpen = $state(false);
   const importSchema = async (code: string, title: string) => {
     const diagram = await auth.api.createDiagram(params.workspaceId, {
       currentConfig: '{}',
@@ -471,6 +474,13 @@
         class="size-8 shrink-0 text-muted-foreground"
         variant="ghost"
         size="icon"
+        aria-label="Connect AI tools"
+        title="Connect AI tools"
+        onclick={() => (mcpOpen = true)}><AiToolsIcon /></Button>
+      <Button
+        class="size-8 shrink-0 text-muted-foreground"
+        variant="ghost"
+        size="icon"
         title="Sign out"
         aria-label="Sign out"
         onclick={logout}><SignOutIcon /></Button>
@@ -565,3 +575,4 @@
     </Dialog.Content>
   </Dialog.Root>
 {/if}
+<McpAccessDialog bind:open={mcpOpen} />

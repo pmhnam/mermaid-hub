@@ -10,5 +10,6 @@ import { WorkspacesController } from './workspaces.controller.js';
   imports: [TypeOrmModule.forFeature([Folder, Diagram]), AuthModule],
   controllers: [WorkspacesController],
   providers: [WorkspacesService],
+  exports: [WorkspacesService],
 })
 export class WorkspacesModule {}

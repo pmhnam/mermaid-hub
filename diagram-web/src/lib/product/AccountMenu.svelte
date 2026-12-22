@@ -3,10 +3,12 @@
   import { Button, buttonVariants } from '$lib/components/ui/button';
   import * as Popover from '$lib/components/ui/popover';
   import { auth } from '$lib/product/auth.svelte';
+  import McpAccessDialog from '$lib/product/McpAccessDialog.svelte';
   import { onMount } from 'svelte';
   import AccountIcon from '~icons/material-symbols/account-circle-outline';
 
   let open = $state(false);
+  let mcpOpen = $state(false);
 
   onMount(() => {
     void auth.initialize();
@@ -43,11 +45,21 @@
       <button
         type="button"
         class="w-full rounded-md px-2 py-2 text-left text-sm hover:bg-muted"
+        onclick={() => {
+          open = false;
+          mcpOpen = true;
+        }}>
+        Connect AI tools
+      </button>
+      <button
+        type="button"
+        class="w-full rounded-md px-2 py-2 text-left text-sm hover:bg-muted"
         onclick={signOut}>
         Sign out
       </button>
     </Popover.Content>
   </Popover.Root>
+  <McpAccessDialog bind:open={mcpOpen} />
 {:else if auth.current.status === 'anonymous'}
   <Button
     variant="outline"

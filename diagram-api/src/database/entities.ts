@@ -1,5 +1,6 @@
 export { User } from '../users/entities/user.entity.js';
 export { AuthSession } from '../auth/entities/auth-session.entity.js';
+export { AccessToken } from '../access-tokens/entities/access-token.entity.js';
 export {
   Workspace,
   WorkspaceKind,

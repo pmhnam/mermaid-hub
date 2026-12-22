@@ -18,5 +18,6 @@ import { FoldersController } from './folders.controller.js';
   ],
   controllers: [FoldersController],
   providers: [FoldersService],
+  exports: [FoldersService],
 })
 export class FoldersModule {}

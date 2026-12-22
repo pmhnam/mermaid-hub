@@ -58,6 +58,13 @@ Do not use `localhost:8088` from inside the Cloudflare container. The nginx
 container proxies `/api/*` and WebSocket traffic under `/ws/*` to the private
 API service, so the public hostname remains same-origin for the frontend.
 
+## MCP
+
+AI clients connect to `https://<your-domain>/api/mcp` through the existing `/api/`
+proxy; no extra service, port or variable is needed. Users create their own access
+tokens under **Connect AI tools** in the web app. See
+[diagram-api/README.md](diagram-api/README.md#mcp-server) for the tools and limits.
+
 ## Updates
 
 ### GitHub Actions

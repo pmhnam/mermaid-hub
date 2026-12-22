@@ -1,8 +1,10 @@
 import type { ArrangeGraph, TableAssignment } from '$/visual/arrangement';
 import type {
+  AccessToken,
   AuthResponse,
   AddMemberInput,
   CollaborationTicket,
+  CreateAccessTokenInput,
   CreateDiagramInput,
   CreateFolderInput,
   Diagram,
@@ -106,6 +108,21 @@ export class ApiClient {
 
   getMe(): Promise<User> {
     return this.request('/api/auth/me');
+  }
+
+  getAccessTokens(): Promise<AccessToken[]> {
+    return this.request('/api/auth/access-tokens');
+  }
+
+  createAccessToken(input: CreateAccessTokenInput): Promise<AccessToken & { token: string }> {
+    return this.request('/api/auth/access-tokens', {
+      body: JSON.stringify(input),
+      method: 'POST'
+    });
+  }
+
+  deleteAccessToken(tokenId: string): Promise<void> {
+    return this.request(`/api/auth/access-tokens/${tokenId}`, { method: 'DELETE' });
   }
 
   getWorkspaces(): Promise<Workspace[]> {

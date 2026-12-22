@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -25,7 +26,10 @@ import {
   VersionStateProvider,
   type DiagramVisualLayout,
 } from '../../versions/version-state.provider.js';
-import { VersionType } from '../../versions/entities/version.entity.js';
+import {
+  DiagramVersion,
+  VersionType,
+} from '../../versions/entities/version.entity.js';
 import {
   insertDiagramVersion,
   lockDiagramForVersion,
@@ -106,6 +110,40 @@ export function replaceDocumentState(
       }
     }
   }, origin);
+}
+
+/**
+ * Rewrites only the span that differs, so collaborators keep their cursors and
+ * concurrent edits elsewhere in the text merge cleanly.
+ */
+export function updateSharedText(text: Y.Text, next: string): void {
+  const current = text.toString();
+  if (current === next) return;
+  const limit = Math.min(current.length, next.length);
+  let start = 0;
+  while (start < limit && current[start] === next[start]) start += 1;
+  // Yjs replaces a split surrogate pair with U+FFFD, so never cut inside one.
+  if (start > 0 && isHighSurrogate(current.charCodeAt(start - 1))) start -= 1;
+  let end = 0;
+  while (
+    end < limit - start &&
+    current[current.length - 1 - end] === next[next.length - 1 - end]
+  ) {
+    end += 1;
+  }
+  if (end > 0 && isLowSurrogate(current.charCodeAt(current.length - end))) {
+    end -= 1;
+  }
+  text.delete(start, current.length - end - start);
+  text.insert(start, next.slice(start, next.length - end));
+}
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
 }
 
 export function canApplySyncMessage(
@@ -294,6 +332,78 @@ export class YdocManagerService
     await this.flush(room);
   }
 
+  /**
+   * Applies a server-side edit to the authoritative document, whether or not
+   * anyone has it open. The previous state is kept as a version first, unless
+   * the latest version already holds it.
+   */
+  async editDocument(
+    diagramId: string,
+    userId: string,
+    expected: Pick<DiagramDocumentState, 'content' | 'config'>,
+    next: Pick<DiagramDocumentState, 'content' | 'config'>,
+    versionMessage: string,
+  ): Promise<void> {
+    if (this.shuttingDown) throw new Error('Server is shutting down');
+    await this.runExclusive(diagramId, async () => {
+      const room = await this.getOrLoadRoom(diagramId);
+      try {
+        const before = readDocumentState(room.doc);
+        if (
+          before.content !== expected.content ||
+          before.config !== expected.config
+        ) {
+          throw new ConflictException(
+            'The diagram changed while it was being edited',
+          );
+        }
+        await this.snapshotUnsavedState(
+          diagramId,
+          before,
+          userId,
+          versionMessage,
+        );
+        room.doc.transact(() => {
+          updateSharedText(room.doc.getText('code'), next.content);
+          updateSharedText(room.doc.getText('config'), next.config);
+        }, SERVER_ORIGIN);
+        await this.flush(room);
+      } finally {
+        if (room.clients.size === 0) this.scheduleEviction(room);
+      }
+    });
+  }
+
+  private async snapshotUnsavedState(
+    diagramId: string,
+    state: DiagramDocumentState,
+    userId: string,
+    message: string,
+  ): Promise<void> {
+    if (!state.content.trim()) return;
+    await this.dataSource.transaction(async (manager) => {
+      const diagram = await lockDiagramForVersion(manager, diagramId);
+      const latest = diagram.currentVersionId
+        ? await manager.findOneBy(DiagramVersion, {
+            id: diagram.currentVersionId,
+          })
+        : null;
+      if (latest?.content === state.content && latest.config === state.config) {
+        return;
+      }
+      const version = await insertDiagramVersion(
+        manager,
+        diagram,
+        state,
+        VersionType.Checkpoint,
+        message,
+        userId,
+      );
+      diagram.currentVersionId = version.id;
+      await manager.save(Diagram, diagram);
+    });
+  }
+
   override resetCheckpointState(diagramId: string): void {
     const room = this.rooms.get(diagramId);
     if (!room) return;
@@ -469,6 +579,7 @@ export class YdocManagerService
   }
 
   private scheduleEviction(room: Room): void {
+    if (room.evictionTimer) clearTimeout(room.evictionTimer);
     room.evictionTimer = setTimeout(
       () => {
         if (room.clients.size > 0 || this.rooms.get(room.diagramId) !== room)

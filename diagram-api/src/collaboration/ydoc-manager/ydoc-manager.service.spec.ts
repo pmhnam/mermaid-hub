@@ -10,6 +10,7 @@ import {
   createDocumentFromDiagram,
   readDocumentState,
   replaceDocumentState,
+  updateSharedText,
   YdocManagerService,
 } from './ydoc-manager.service.js';
 
@@ -74,6 +75,42 @@ describe('Y.Doc helpers', () => {
     expect(canApplySyncMessage(ResourceRole.Viewer, 1)).toBe(false);
     expect(canApplySyncMessage(ResourceRole.Viewer, 2)).toBe(false);
     expect(canApplySyncMessage(ResourceRole.Editor, 2)).toBe(true);
+  });
+});
+
+describe('updateSharedText', () => {
+  function edit(before: string, after: string) {
+    const doc = new Y.Doc();
+    const text = doc.getText('code');
+    text.insert(0, before);
+    const delta = vi.fn();
+    text.observe((event) => delta(event.delta));
+    doc.transact(() => updateSharedText(text, after));
+    return { result: text.toString(), delta };
+  }
+
+  it('touches only the span that changed', () => {
+    const { result, delta } = edit('A --> B --> C', 'A --> XY --> C');
+    expect(result).toBe('A --> XY --> C');
+    expect(delta).toHaveBeenCalledWith([
+      { retain: 6 },
+      { delete: 1 },
+      { insert: 'XY' },
+    ]);
+  });
+
+  it.each([
+    ['', 'graph TD'],
+    ['graph TD', ''],
+    ['aaa', 'aaaa'],
+    ['aaaa', 'aa'],
+    ['same', 'same'],
+    // Emoji sharing their high or low surrogate with the replacement.
+    ['x\u{1F600}y', 'x\u{1F601}y'],
+    ['x\u{1F600}y', 'x\u{1FA00}y'],
+    ['\u{1F600}', '\u{1F600}\u{1F600}'],
+  ])('turns %j into %j', (before, after) => {
+    expect(edit(before, after).result).toBe(after);
   });
 });
 

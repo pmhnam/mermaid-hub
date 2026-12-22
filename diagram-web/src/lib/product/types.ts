@@ -11,6 +11,19 @@ export interface AuthResponse {
   user: User;
 }
 
+export interface AccessToken {
+  id: string;
+  name: string;
+  createdAt: string;
+  expiresAt: string | null;
+  lastUsedAt: string | null;
+}
+
+export interface CreateAccessTokenInput {
+  name: string;
+  expiresInDays: number | null;
+}
+
 export interface Workspace {
   id: string;
   name: string;

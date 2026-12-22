@@ -28,5 +28,6 @@ import { CommentsService } from './comments.service.js';
   ],
   controllers: [DiagramsController, CommentsController],
   providers: [DiagramsService, CommentsService],
+  exports: [DiagramsService, CommentsService],
 })
 export class DiagramsModule {}

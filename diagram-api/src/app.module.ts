@@ -14,6 +14,8 @@ import { CollaborationModule } from './collaboration/collaboration.module.js';
 import { LoggerModule } from 'nestjs-pino';
 import { pinoHttpOptions } from './config/logger.js';
 import { ArrangeModule } from './ai/arrange.module.js';
+import { AccessTokensModule } from './access-tokens/access-tokens.module.js';
+import { McpModule } from './mcp/mcp.module.js';
 
 @Module({
   imports: [
@@ -29,6 +31,8 @@ import { ArrangeModule } from './ai/arrange.module.js';
     CollaborationModule,
     VersionsModule,
     ArrangeModule,
+    AccessTokensModule,
+    McpModule,
   ],
   controllers: [AppController],
   providers: [],

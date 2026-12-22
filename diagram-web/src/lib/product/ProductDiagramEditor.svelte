@@ -391,7 +391,11 @@
         variant="ghost"
         aria-pressed={historyOpen}
         aria-label="Versions"
-        onclick={() => (historyOpen = !historyOpen)}>
+        onclick={() => {
+          historyOpen = !historyOpen;
+          // Collaborators and MCP clients add versions while this page is open.
+          if (historyOpen) void loadVersions();
+        }}>
         <HistoryIcon /> <span class="hidden xl:inline">Versions</span>
       </Button>
       <Button

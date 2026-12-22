@@ -1,6 +1,6 @@
 # Diagram API
 
-NestJS and PostgreSQL API for Mermaid diagram storage, folder sharing, version history, authentication, and Yjs WebSocket collaboration.
+NestJS and PostgreSQL API for Mermaid diagram storage, folder sharing, version history, authentication, Yjs WebSocket collaboration, and an MCP server for AI clients.
 
 ## Requirements
 
@@ -58,6 +58,8 @@ Core routes include:
 - `/api/workspaces` and `/api/workspaces/:id/tree`
 - `/api/folders/:id` and `/api/folders/:id/members`
 - `/api/diagrams/:id`, `/api/diagrams/:id/members`, and `/api/diagrams/:id/versions`
+- `/api/auth/access-tokens`, which manages the tokens used by MCP clients
+- `/api/mcp`, the MCP endpoint
 - `/api/health`, which reports database readiness separately
 
 Member list responses contain direct grants only and expose only `userId`, `email`, `displayName`, and `role`.
@@ -68,6 +70,32 @@ Member list responses contain direct grants only and expose only `userId`, `emai
 2. Connect a standard y-websocket protocol client to `ws(s)://<host>/ws/collaboration?diagramId=<uuid>&ticket=<ticket>`.
 
 The `/api` prefix does not apply to the WebSocket path. Never put JWTs in the WebSocket URL. Viewers can synchronize and publish awareness but cannot mutate the Y.Doc.
+
+### MCP Server
+
+`/api/mcp` is a stateless [MCP](https://modelcontextprotocol.io) endpoint over Streamable HTTP. It serves both 2026-07-28 clients and older `initialize`-based ones.
+
+Create a token under **Connect AI tools** in the web app, which also shows the ready-made client setup. For Claude Code:
+
+```bash
+claude mcp add --transport http mermaid-hub https://<host>/api/mcp --header "Authorization: Bearer <access-token>"
+```
+
+Access tokens (`mhub_…`) act as the user who created them, work only on `/api/mcp`, and can be revoked at any time. Only a SHA-256 hash is stored. Clients that require OAuth, such as claude.ai custom connectors, are not supported yet.
+
+| Tools                                                 | Purpose                                                           |
+| ----------------------------------------------------- | ----------------------------------------------------------------- |
+| `list_workspaces`, `list_diagrams`, `get_diagram`     | Find diagrams and read their live code or an earlier version      |
+| `create_diagram`, `create_folder`, `organize_diagram` | Create, rename and move                                           |
+| `edit_diagram`, `replace_diagram`                     | Change code by exact text replacement, or rewrite code and config |
+| `list_versions`, `save_version`, `restore_version`    | Work with the version history                                     |
+| `list_comments`, `add_comment`, `resolve_comment`     | Take part in reviews                                              |
+
+Deleting, member management and public links are deliberately not exposed.
+
+Code changes go through the collaboration room, never straight to `current_content`: once a diagram has a Yjs state, that state wins and a direct column write is lost. Before each change the previous state is saved as a version, and code that Mermaid cannot parse is rejected. Parsing runs in a worker thread that starts on demand; ZenUML is accepted unchecked because Mermaid core cannot parse it. Keep the `mermaid` version in step with `diagram-web`.
+
+Set `APP_URL` to get absolute diagram links in tool results. It is currently accepted only together with the Google sign-in settings; without it, links are relative paths.
 
 ## Tests And Checks
 

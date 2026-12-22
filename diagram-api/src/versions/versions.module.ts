@@ -22,5 +22,6 @@ import { YdocManagerService } from '../collaboration/ydoc-manager/ydoc-manager.s
     VersionsService,
     { provide: VersionStateProvider, useExisting: YdocManagerService },
   ],
+  exports: [VersionsService],
 })
 export class VersionsModule {}
