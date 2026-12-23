@@ -373,12 +373,19 @@ export const apply = (source: string, model: SequenceModel, op: SequenceOp): Edi
 export const palette = (): PaletteItem<SequenceOp>[] => {
   return [
     {
-      id: 'participant',
+      caption: 'Participant',
       icon: 'rectangle',
+      id: 'participant',
       label: 'Add participant',
       op: { type: 'addParticipant' }
     },
-    { id: 'actor', icon: 'person', label: 'Add actor', op: { type: 'addParticipant', actor: true } }
+    {
+      caption: 'Actor',
+      icon: 'person',
+      id: 'actor',
+      label: 'Add actor',
+      op: { type: 'addParticipant', actor: true }
+    }
   ];
 };
 

@@ -2,8 +2,7 @@
   import { goto } from '$app/navigation';
   import { base } from '$app/paths';
   import Editor from '$lib/components/Editor.svelte';
-  import LayoutToolbar from '$lib/components/LayoutToolbar.svelte';
-  import PanZoomToolbar from '$lib/components/PanZoomToolbar.svelte';
+  import CodeToggle from '$lib/components/canvas/CodeToggle.svelte';
   import View from '$lib/components/View.svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Resizable from '$lib/components/ui/resizable';
@@ -22,10 +21,13 @@
   import AppearanceToggle from '$lib/components/AppearanceToggle.svelte';
   import VersionPanel from '$lib/product/VersionPanel.svelte';
   import CommentsPanel from '$lib/product/CommentsPanel.svelte';
+  import { isFavorite, toggleFavorite, useWorkspace } from '$lib/product/workspace.svelte';
   import type { Diagram, DiagramVersion, ResourceRole } from '$lib/product/types';
   import type { SourceRange, SourceSelectionRequest } from '$lib/types';
   import { createVersionDiff } from '$lib/product/version-diff';
+  import { editorPanelOpen } from '$lib/util/editorPanel.svelte';
   import { PanZoomState } from '$lib/util/panZoom';
+  import { nodeText } from '$lib/visual/canvasGraph';
   import {
     updateMermaidDocumentLayout,
     type LayoutEngine,
@@ -40,15 +42,30 @@
   import { onMount, tick, untrack } from 'svelte';
   import CodeIcon from '~icons/custom/code';
   import DownloadIcon from '~icons/material-symbols/download';
-  import FullscreenIcon from '~icons/material-symbols/fullscreen-rounded';
   import HistoryIcon from '~icons/material-symbols/history-rounded';
-  import PreviewIcon from '~icons/material-symbols/visibility-outline-rounded';
   import SettingsIcon from '~icons/material-symbols/settings-outline-rounded';
   import ShareIcon from '~icons/material-symbols/share';
+  import FavoriteIcon from '~icons/material-symbols/favorite-outline-rounded';
+  import FavoriteFilledIcon from '~icons/material-symbols/favorite-rounded';
   import CommentIcon from '~icons/material-symbols/chat-bubble-outline-rounded';
 
   const { diagramId, workspaceId }: { diagramId: string; workspaceId: string } = $props();
+  const workspace = useWorkspace();
   const panZoomState = new PanZoomState();
+  let renaming = $state(false);
+  let renameError = $state('');
+  const folder = $derived(
+    workspace.tree?.folders.find((candidate) => candidate.id === diagram?.folderId)
+  );
+  const rename = async (next: string): Promise<void> => {
+    if (!renaming) return;
+    renaming = false;
+    const previous = title;
+    if (!next.trim() || next.trim() === previous) return;
+    title = next.trim();
+    renameError = (await workspace.rename(diagramId, title)) ?? '';
+    if (renameError) title = previous;
+  };
   let title = $state('Loading diagram...');
   let diagram = $state<Diagram | null>(null);
   let loaded = $state(false);
@@ -67,18 +84,13 @@
   let commentsOpen = $state(false);
   let commentTarget = $state<string>();
   let exportOpen = $state(false);
-  let editorOpen = $state(true);
   let codePane: Resizable.Pane | undefined = $state();
   let editorSize = 36;
-  const toggleEditor = () => {
-    if (editorOpen) editorSize = codePane?.getSize() ?? 36;
-    editorOpen = !editorOpen;
-  };
   $effect(() => {
     const pane = codePane;
     const mobile = isMobile;
     const panel = mobilePanel;
-    const open = editorOpen;
+    const open = editorPanelOpen.value;
     if (!pane) return;
     // Pane.resize reads its internal reactive layout. Tracking those reads would
     // run this effect on every drag and immediately restore the previous size.
@@ -175,7 +187,7 @@
   };
 
   const selectSource = (range: SourceRange): void => {
-    editorOpen = true;
+    editorPanelOpen.value = true;
     mobilePanel = 'editor';
     updateCodeStore({ editorMode: 'code' });
     selectionRequest = { ...range, id: ++selectionId };
@@ -295,50 +307,95 @@
 
 <div class="flex h-full min-h-0 flex-col bg-background text-foreground">
   <header
-    class="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-slate-950 px-3 py-2 text-slate-100 md:px-5">
-    <div class="min-w-0">
-      <h1 class="truncate text-sm font-semibold md:text-base">{title}</h1>
-      <p class="text-[11px] text-slate-400" aria-live="polite">
-        {collaborationStatus === 'synced'
-          ? role === 'viewer'
-            ? 'Live, view only'
-            : 'Live and synchronized'
-          : collaborationStatus === 'connecting'
-            ? 'Connecting...'
-            : 'Reconnecting...'}
-      </p>
+    class="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-card px-3 py-2 text-card-foreground md:px-4">
+    <div class="flex min-w-0 flex-1 basis-full items-center gap-1 sm:basis-0">
+      <div class="min-w-0">
+        <div class="flex min-w-0 items-center gap-1 text-sm md:text-base">
+          <a
+            class="hidden shrink-0 text-muted-foreground hover:text-foreground lg:inline"
+            href={`${base}/workspace/${workspaceId}${folder ? `?folder=${folder.id}` : ''}`}
+            >{folder?.name ?? 'All diagrams'}</a>
+          <span class="hidden text-muted-foreground lg:inline" aria-hidden="true">/</span>
+          {#if renaming}
+            <!-- svelte-ignore a11y_autofocus -->
+            <input
+              class="h-7 w-64 max-w-full min-w-0 rounded-md border border-[var(--canvas-select)] bg-background px-1.5 font-semibold outline-none"
+              aria-label="Diagram name"
+              maxlength="160"
+              autofocus
+              value={title}
+              onfocus={(event) => event.currentTarget.select()}
+              onblur={(event) => rename(event.currentTarget.value)}
+              onkeydown={(event) => {
+                if (event.key === 'Enter') event.currentTarget.blur();
+                if (event.key === 'Escape') renaming = false;
+              }} />
+          {:else}
+            <h1 class="min-w-0 truncate font-semibold">
+              {#if diagram && role !== 'viewer'}
+                <button
+                  class="max-w-full truncate rounded-md px-1.5 py-0.5 hover:bg-muted"
+                  title="Rename"
+                  onclick={() => (renaming = true)}>{title}</button>
+              {:else}<span class="px-1.5">{title}</span>{/if}
+            </h1>
+          {/if}
+        </div>
+        <p class="px-1.5 text-[11px] text-muted-foreground lg:px-0" aria-live="polite">
+          {collaborationStatus === 'synced'
+            ? role === 'viewer'
+              ? 'Live, view only'
+              : 'Live and synchronized'
+            : collaborationStatus === 'connecting'
+              ? 'Connecting...'
+              : 'Reconnecting...'}
+        </p>
+      </div>
+      {#if diagram}
+        {@const marked = isFavorite(diagram.id)}
+        <Button
+          size="icon"
+          variant="ghost"
+          class={['hidden size-8 shrink-0 self-start sm:inline-flex', marked && 'text-rose-600']}
+          aria-pressed={marked}
+          aria-label={marked ? 'Remove from favorites' : 'Add to favorites'}
+          title={marked ? 'Remove from favorites' : 'Add to favorites'}
+          onclick={() => toggleFavorite(diagramId)}
+          >{#if marked}<FavoriteFilledIcon />{:else}<FavoriteIcon />{/if}</Button>
+      {/if}
     </div>
-    <div class="flex items-center gap-2">
-      <AppearanceToggle compact />
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label="Comments"
-        class="text-slate-300 hover:bg-white/10 hover:text-white"
-        onclick={() => {
-          commentTarget = undefined;
-          commentsOpen = true;
-        }}><CommentIcon /><span class="hidden sm:inline">Comments</span></Button>
+    <div class="flex items-center gap-1 sm:gap-2">
       <div class="hidden -space-x-2 sm:flex" aria-label="People viewing this diagram">
         {#each presence.slice(0, 5) as user (user.userId)}
           <span
             data-testid="presence-user"
-            class="grid size-8 place-items-center rounded-full border-2 border-slate-950 text-[10px] font-bold text-white"
+            class="grid size-8 place-items-center rounded-full border-2 border-card text-[10px] font-bold text-white"
             style={`background-color: ${user.color}`}
             title={user.displayName}>{presenceInitials(user.displayName)}</span>
         {/each}
       </div>
+      <!-- On phones this is in the navigation. -->
+      <div class="hidden sm:block"><AppearanceToggle compact /></div>
       <Button
-        class="text-slate-300 hover:bg-white/10 hover:text-white"
+        size="sm"
+        variant="ghost"
+        aria-label="Comments"
+        aria-pressed={commentsOpen}
+        class={commentsOpen ? 'bg-[var(--canvas-bar-active)]' : undefined}
+        onclick={() => {
+          commentTarget = undefined;
+          commentsOpen = !commentsOpen;
+        }}><CommentIcon /><span class="hidden xl:inline">Comments</span></Button>
+      <Button
         size="sm"
         variant="ghost"
         aria-pressed={historyOpen}
         aria-label="Versions"
         onclick={() => (historyOpen = !historyOpen)}>
-        <HistoryIcon /> <span class="hidden sm:inline">Versions</span>
+        <HistoryIcon /> <span class="hidden xl:inline">Versions</span>
       </Button>
       <Button
-        class="text-slate-300 hover:bg-white/10 hover:text-white"
+        class="border border-[var(--canvas-bar-border)] bg-[var(--canvas-bar)] text-[var(--canvas-ink)] hover:bg-[var(--canvas-bar-hover)]"
         size="sm"
         variant="ghost"
         onclick={openExport}>
@@ -347,31 +404,33 @@
       </Button>
       {#if role === 'owner'}
         <Button
-          class="bg-rose-600 text-white hover:bg-rose-500"
+          class="bg-foreground text-background hover:bg-foreground/85"
           size="sm"
           onclick={() => (shareOpen = true)}>
           <span class="sr-only sm:hidden">Share</span>
           <ShareIcon /> <span class="hidden sm:inline">Share</span>
         </Button>
       {/if}
-      <div class="flex items-center gap-1 rounded-lg bg-slate-100 p-1 md:hidden">
+      <div class="flex items-center gap-1 rounded-lg bg-muted p-1 md:hidden">
         <Button
           size="sm"
           variant={mobilePanel === 'editor' ? 'secondary' : 'ghost'}
           aria-pressed={mobilePanel === 'editor'}
-          onclick={() => (mobilePanel = 'editor')}><CodeIcon /> Edit</Button>
+          onclick={() => (mobilePanel = 'editor')}>Edit</Button>
         <Button
           size="sm"
           variant={mobilePanel === 'preview' ? 'secondary' : 'ghost'}
           aria-pressed={mobilePanel === 'preview'}
-          onclick={() => (mobilePanel = 'preview')}><PreviewIcon /> Preview</Button>
+          onclick={() => (mobilePanel = 'preview')}>Preview</Button>
       </div>
     </div>
   </header>
 
-  {#if error || collaborationError}
-    <div class="border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700" role="alert">
-      {error || collaborationError}
+  {#if error || collaborationError || renameError}
+    <div
+      class="border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive"
+      role="alert">
+      {error || collaborationError || renameError}
     </div>
   {/if}
 
@@ -422,37 +481,8 @@
     </section>
   {/snippet}
 
-  {#snippet previewToolbarStart()}
-    {#if !isMobile}
-      <Button
-        class="h-10 shrink-0 border bg-background shadow-sm hover:bg-accent"
-        variant="ghost"
-        size="sm"
-        aria-expanded={editorOpen}
-        onclick={toggleEditor}><CodeIcon /> {editorOpen ? 'Hide code' : 'Edit code'}</Button>
-    {/if}
-  {/snippet}
-
-  {#snippet previewToolbarEnd()}
-    <div
-      class="ml-auto flex max-w-full min-w-0 items-center gap-2 overflow-x-auto"
-      data-testid="preview-toolbar">
-      <LayoutToolbar
-        compact
-        code={currentContent}
-        config={currentConfig}
-        diagramType={validatedState.current.diagramType}
-        disabled={role === 'viewer'}
-        onChange={updateCollaborativeLayout} />
-      <PanZoomToolbar {panZoomState} compact />
-      <Button
-        class="size-10 border bg-background text-foreground shadow-sm hover:bg-accent"
-        variant="ghost"
-        size="icon"
-        title="Full screen"
-        aria-label="Full screen"
-        onclick={enterFullscreen}><FullscreenIcon /></Button>
-    </div>
+  {#snippet codeToggle()}
+    <CodeToggle type={validatedState.current.diagramType} />
   {/snippet}
 
   {#snippet previewPanel()}
@@ -487,8 +517,10 @@
         editable={role !== 'viewer'}
         onVisualLayoutChange={updateVisualLayout}
         visualLayout={validatedState.current.visualLayout}
-        toolbarStart={previewToolbarStart}
-        toolbarEnd={previewToolbarEnd} />
+        controls
+        onFullScreen={enterFullscreen}
+        onLayoutChange={updateCollaborativeLayout}
+        toolbarStart={isMobile ? undefined : codeToggle} />
       {#if controller}
         <PreviewCursors
           container={previewElement}
@@ -509,7 +541,7 @@
       </div>
     </div>
   {:else if loaded && controller}
-    <div class="min-h-0 flex-1">
+    <div class="relative flex min-h-0 flex-1">
       <Resizable.PaneGroup direction="horizontal" autoSaveId="productEditor">
         <Resizable.Pane
           bind:this={codePane}
@@ -523,9 +555,18 @@
         <Resizable.Handle
           withHandle
           aria-label="Resize code editor"
-          class={isMobile || !editorOpen ? 'hidden' : 'cursor-col-resize after:w-3'} />
+          class={isMobile || !editorPanelOpen.value ? 'hidden' : 'cursor-col-resize after:w-3'} />
         <Resizable.Pane minSize={isMobile ? 0 : 35}>{@render previewPanel()}</Resizable.Pane>
       </Resizable.PaneGroup>
+      <CommentsPanel
+        labelOf={(id) =>
+          nodeText(
+            previewElement?.querySelector(`#container [data-canvas-id="${CSS.escape(id)}"]`)
+          ) ?? id}
+        {diagramId}
+        bind:open={commentsOpen}
+        bind:target={commentTarget}
+        owner={role === 'owner'} />
     </div>
   {/if}
 </div>
@@ -533,16 +574,11 @@
 {#if diagram && role === 'owner'}
   <ShareDialog {diagram} bind:open={shareOpen} />
 {/if}
-<CommentsPanel
-  {diagramId}
-  bind:open={commentsOpen}
-  bind:target={commentTarget}
-  owner={role === 'owner'} />
-
 <ExportDialog
   code={currentContent}
   config={currentConfig}
   getSvgElement={() => previewElement?.querySelector('#container svg') ?? null}
   bind:open={exportOpen}
   svgElement={exportSvgElement}
-  {title} />
+  {title}
+  visualLayout={currentVisualLayout} />

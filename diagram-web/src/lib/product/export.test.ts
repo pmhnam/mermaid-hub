@@ -32,6 +32,14 @@ describe('product diagram export', () => {
     expect(svg.getAttribute('style')).toBeNull();
   });
 
+  it('leaves out the pan and zoom of the screen, however it was set', () => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 10 10');
+    svg.innerHTML =
+      '<g class="svg-pan-zoom_viewport" transform="matrix(2,0,0,2,9,9)" style="transform: matrix(2, 0, 0, 2, 9, 9)"></g>';
+    expect(serializeDiagramSvg(svg, { type: 'white' })).not.toContain('matrix');
+  });
+
   it('leaves transparent SVG exports without a background rectangle', () => {
     expect(serializeDiagramSvg(createSvg(), { type: 'transparent' })).not.toContain(
       'data-export-background'

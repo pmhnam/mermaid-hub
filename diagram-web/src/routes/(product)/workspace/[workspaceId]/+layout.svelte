@@ -3,26 +3,32 @@
   import AppearanceToggle from '$lib/components/AppearanceToggle.svelte';
   import SqlImportDialog from '$lib/components/SqlImportDialog.svelte';
   import ImportIcon from '~icons/material-symbols/upload-file-outline-rounded';
+  import * as Dialog from '$lib/components/ui/dialog';
   import { Input } from '$lib/components/ui/input';
+  import CreateDialog, { type Creation } from '$lib/product/CreateDialog.svelte';
+  import { isFavorite, provideWorkspace } from '$lib/product/workspace.svelte';
   import { auth } from '$lib/product/auth.svelte';
   import { ApiError } from '$lib/product/api';
   import {
     folderDescendantIds,
+    folderPath,
     removeTreeDiagram,
     removeTreeFolder,
     replaceTreeDiagram,
     replaceTreeFolder,
     toTreeRows
   } from '$lib/product/tree';
-  import type { WorkspaceTree } from '$lib/product/types';
-  import { defaultState } from '$lib/constants';
+  import type { Diagram, WorkspaceTree } from '$lib/product/types';
   import { base } from '$app/paths';
   import { page } from '$app/state';
-  import { goto } from '$app/navigation';
+  import { afterNavigate, goto } from '$app/navigation';
   import { onMount, type Snippet } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import ChevronRight from '~icons/material-symbols/chevron-right-rounded';
   import CollapseIcon from '~icons/material-symbols/keyboard-double-arrow-left-rounded';
-  import DiagramIcon from '~icons/material-symbols/insert-chart-outline-rounded';
+  import DiagramIcon from '~icons/material-symbols/account-tree-outline-rounded';
+  import FavoriteIcon from '~icons/material-symbols/favorite-outline-rounded';
+  import HomeIcon from '~icons/material-symbols/home-outline-rounded';
   import FolderIcon from '~icons/material-symbols/folder-outline-rounded';
   import MenuIcon from '~icons/material-symbols/menu-rounded';
   import MoreIcon from '~icons/material-symbols/more-horiz';
@@ -33,7 +39,14 @@
   let tree = $state<WorkspaceTree | null>(null);
   let error = $state('');
   let sidebarOpen = $state(false);
-  let sidebarCollapsed = $state(true);
+  // The list of diagrams is open while choosing one, and out of the way while editing.
+  let sidebarCollapsed = $state(Boolean(page.params.diagramId));
+  let wasEditing = Boolean(page.params.diagramId);
+  afterNavigate(() => {
+    const editing = Boolean(page.params.diagramId);
+    if (editing !== wasEditing) sidebarCollapsed = editing;
+    wasEditing = editing;
+  });
   let sqlImportOpen = $state(false);
   const importSchema = async (code: string, title: string) => {
     const diagram = await auth.api.createDiagram(params.workspaceId, {
@@ -45,15 +58,25 @@
     sidebarOpen = false;
     await goto(`${base}/workspace/${params.workspaceId}/diagram/${diagram.id}`);
   };
-  let creation = $state<'diagram' | 'folder' | null>(null);
-  let name = $state('');
-  let folderId = $state('');
-  let creating = $state(false);
+  let creation = $state<{ folderId?: string; kind: 'diagram' | 'folder' } | null>(null);
   let management = $state<{ id: string; kind: 'diagram' | 'folder' } | null>(null);
   let managementName = $state('');
   let managementParentId = $state('');
   let mutating = $state(false);
-  let rows = $derived(tree ? toTreeRows(tree) : []);
+  const closedFolders = new SvelteSet<string>();
+  let rows = $derived(
+    tree
+      ? toTreeRows(tree).filter((row) => {
+          const parent = row.folder ? row.folder.parentId : row.diagram?.folderId;
+          return !folderPath(tree?.folders ?? [], parent).some(({ id }) => closedFolders.has(id));
+        })
+      : []
+  );
+  const home = $derived(`${base}/workspace/${params.workspaceId}`);
+  const view = $derived(page.params.diagramId ? undefined : page.url.searchParams.get('view'));
+  const openFolder = $derived(
+    page.params.diagramId ? undefined : page.url.searchParams.get('folder')
+  );
   let unavailableFolderTargets = $derived(
     tree && management?.kind === 'folder'
       ? [...folderDescendantIds(tree.folders, management.id)]
@@ -82,27 +105,17 @@
     }
   });
 
-  const openCreation = (kind: 'diagram' | 'folder'): void => {
-    sidebarCollapsed = false;
-    creation = kind;
-    name = '';
-    folderId = '';
+  const openCreation = (kind: 'diagram' | 'folder', folderId?: string): void => {
+    creation = { folderId, kind };
+    management = null;
+    sidebarOpen = false;
     error = '';
   };
 
-  const folderLabel = (folderId: string): string => {
-    if (!tree) return '';
-    const byId = new Map(tree.folders.map((folder) => [folder.id, folder]));
-    const names: string[] = [];
-    const visited: string[] = [];
-    let folder = byId.get(folderId);
-    while (folder && !visited.includes(folder.id)) {
-      names.unshift(folder.name);
-      visited.push(folder.id);
-      folder = folder.parentId ? byId.get(folder.parentId) : undefined;
-    }
-    return names.join(' / ');
-  };
+  const folderLabel = (folderId: string): string =>
+    folderPath(tree?.folders ?? [], folderId)
+      .map((folder) => folder.name)
+      .join(' / ');
 
   const openManagement = (kind: 'diagram' | 'folder', id: string): void => {
     if (!tree) return;
@@ -115,42 +128,52 @@
     managementName = 'name' in item ? item.name : item.title;
     managementParentId = ('parentId' in item ? item.parentId : item.folderId) ?? '';
     creation = null;
+    sidebarOpen = false;
     error = '';
   };
 
-  const create = async (event: SubmitEvent): Promise<void> => {
-    event.preventDefault();
-    const form = event.currentTarget as HTMLFormElement;
-    if (!form.reportValidity() || !creation) return;
-    if (!name.trim()) {
-      error = `Enter a ${creation === 'folder' ? 'folder name' : 'diagram title'}.`;
-      return;
-    }
-    creating = true;
-    error = '';
+  const create = async ({
+    code,
+    config,
+    folderId,
+    name
+  }: Creation): Promise<string | undefined> => {
+    if (!creation) return;
+    const { kind } = creation;
     try {
-      if (creation === 'folder') {
-        await auth.api.createFolder(params.workspaceId, {
-          name: name.trim(),
-          parentId: folderId || undefined
-        });
+      if (kind === 'folder') {
+        await auth.api.createFolder(params.workspaceId, { name, parentId: folderId });
         await loadTree();
       } else {
         const diagram = await auth.api.createDiagram(params.workspaceId, {
-          currentConfig: defaultState.mermaid,
-          currentContent: defaultState.code,
-          folderId: folderId || undefined,
-          title: name.trim()
+          currentConfig: config,
+          currentContent: code,
+          folderId,
+          title: name
         });
         await loadTree();
-        sidebarOpen = false;
-        await goto(`${base}/workspace/${params.workspaceId}/diagram/${diagram.id}`);
+        await goto(`${home}/diagram/${diagram.id}`);
       }
       creation = null;
     } catch (caught) {
-      error = caught instanceof ApiError ? caught.message : `Unable to create ${creation}.`;
-    } finally {
-      creating = false;
+      return caught instanceof ApiError ? caught.message : `Unable to create ${kind}.`;
+    }
+  };
+
+  const duplicate = async (source: Diagram): Promise<void> => {
+    error = '';
+    try {
+      const copy = await auth.api.createDiagram(params.workspaceId, {
+        currentConfig: source.currentConfig,
+        currentContent: source.currentContent,
+        folderId: source.folderId ?? undefined,
+        title: `${source.title.slice(0, 150)} copy`
+      });
+      if (source.visualLayout)
+        await auth.api.updateDiagram(copy.id, { visualLayout: source.visualLayout });
+      await loadTree();
+    } catch (caught) {
+      error = caught instanceof ApiError ? caught.message : 'Unable to duplicate this diagram.';
     }
   };
 
@@ -184,37 +207,60 @@
     }
   };
 
-  const deleteItem = async (): Promise<void> => {
-    if (!tree || !management) return;
-    const currentManagement = management;
-    const label = managementName.trim();
-    if (!confirm(`Delete ${management.kind} "${label}"? This cannot be undone.`)) return;
+  const remove = async (kind: 'diagram' | 'folder', id: string): Promise<void> => {
+    if (!tree) return;
+    const label =
+      kind === 'folder'
+        ? tree.folders.find((folder) => folder.id === id)?.name
+        : tree.diagrams.find((diagram) => diagram.id === id)?.title;
+    if (!confirm(`Delete ${kind} "${label}"? This cannot be undone.`)) return;
     mutating = true;
     error = '';
     try {
-      if (currentManagement.kind === 'folder') {
-        const removed = folderDescendantIds(tree.folders, currentManagement.id);
+      if (kind === 'folder') {
+        const removed = folderDescendantIds(tree.folders, id);
         const activeDiagram = tree.diagrams.find((diagram) => diagram.id === page.params.diagramId);
-        await auth.api.deleteFolder(currentManagement.id);
-        tree = removeTreeFolder(tree, currentManagement.id);
-        if (activeDiagram?.folderId && removed.has(activeDiagram.folderId)) {
-          await goto(`${base}/workspace/${params.workspaceId}`);
-        }
+        await auth.api.deleteFolder(id);
+        tree = removeTreeFolder(tree, id);
+        const inside = activeDiagram?.folderId && removed.has(activeDiagram.folderId);
+        if (inside || (openFolder && removed.has(openFolder))) await goto(home);
       } else {
-        await auth.api.deleteDiagram(currentManagement.id);
-        tree = removeTreeDiagram(tree, currentManagement.id);
-        if (page.params.diagramId === currentManagement.id) {
-          await goto(`${base}/workspace/${params.workspaceId}`);
-        }
+        await auth.api.deleteDiagram(id);
+        tree = removeTreeDiagram(tree, id);
+        if (page.params.diagramId === id) await goto(home);
       }
       management = null;
     } catch (caught) {
-      error =
-        caught instanceof ApiError ? caught.message : `Unable to delete ${currentManagement.kind}.`;
+      error = caught instanceof ApiError ? caught.message : `Unable to delete ${kind}.`;
     } finally {
       mutating = false;
     }
   };
+
+  const rename = async (diagramId: string, title: string): Promise<string | undefined> => {
+    try {
+      const updated = await auth.api.updateDiagram(diagramId, { title });
+      if (tree) tree = replaceTreeDiagram(tree, updated);
+      window.dispatchEvent(new CustomEvent('product-diagram-updated', { detail: updated }));
+    } catch (caught) {
+      return caught instanceof ApiError ? caught.message : 'Unable to rename this diagram.';
+    }
+  };
+
+  provideWorkspace({
+    create: openCreation,
+    duplicate,
+    importSql: () => (sqlImportOpen = true),
+    manage: openManagement,
+    reload: async () => {
+      if (tree) await loadTree().catch(() => undefined);
+    },
+    remove,
+    rename,
+    get tree() {
+      return tree;
+    }
+  });
 
   const logout = async (): Promise<void> => {
     await auth.logout();
@@ -237,23 +283,30 @@
 
   <aside
     class={[
-      'fixed inset-y-0 left-0 z-30 flex w-[19rem] shrink-0 flex-col overflow-x-hidden border-r border-slate-800 bg-slate-950 text-slate-100 transition-[transform,width] md:relative md:translate-x-0',
-      sidebarCollapsed ? 'md:w-16' : 'md:w-[19rem]',
+      'fixed inset-y-0 left-0 z-30 flex w-[17rem] shrink-0 flex-col overflow-x-hidden border-r bg-card text-card-foreground transition-[transform,width] md:relative md:translate-x-0',
+      sidebarCollapsed ? 'md:w-16' : 'md:w-[17rem]',
       sidebarOpen ? 'translate-x-0' : '-translate-x-full'
     ]}>
-    <header class={['border-b border-white/10 py-4', sidebarCollapsed ? 'px-3' : 'px-4']}>
+    <header class={['pt-4 pb-3', sidebarCollapsed ? 'px-3' : 'px-4']}>
       <div
         class={[
           'flex items-center gap-2',
           sidebarCollapsed ? 'justify-center' : 'justify-between'
         ]}>
-        {#if !sidebarCollapsed}<a
-            class="truncate font-semibold tracking-tight"
-            href={`${base}/edit`}>Mermaid</a
-          >{/if}
+        {#if !sidebarCollapsed}
+          <a class="flex min-w-0 items-center gap-2.5" href={home}>
+            <img src={`${base}/favicon.svg`} alt="" class="size-7 rounded-md" />
+            <span class="min-w-0">
+              <span class="block truncate text-sm font-semibold"
+                >{tree?.workspace.name ?? 'Loading workspace…'}</span>
+              <span class="block truncate text-[11px] text-muted-foreground capitalize"
+                >{tree?.workspace.kind ?? 'Workspace'}</span>
+            </span>
+          </a>
+        {/if}
         <Button
           class={[
-            'hidden text-slate-400 hover:bg-white/10 hover:text-white md:inline-flex',
+            'hidden size-8 shrink-0 text-muted-foreground md:inline-flex',
             sidebarCollapsed && 'rotate-180'
           ]}
           variant="ghost"
@@ -263,23 +316,14 @@
             : 'Collapse workspace navigation'}
           onclick={() => (sidebarCollapsed = !sidebarCollapsed)}><CollapseIcon /></Button>
       </div>
-      {#if !sidebarCollapsed}
-        <p class="mt-4 truncate text-lg font-medium">
-          {tree?.workspace.name ?? 'Loading workspace…'}
-        </p>
-        <p class="mt-1 font-mono text-[10px] tracking-[0.18em] text-slate-500 uppercase">
-          {tree?.workspace.kind ?? 'Workspace'}
-        </p>
-      {/if}
     </header>
 
-    <div class={['px-3 py-2', sidebarCollapsed && 'flex justify-center']}>
-      <AppearanceToggle iconOnly={sidebarCollapsed} />
-    </div>
-
-    <div class={['grid gap-2 px-3 py-4', sidebarCollapsed ? 'grid-cols-1' : 'grid-cols-2']}>
+    <div class={['grid gap-2 px-3 pb-3', sidebarCollapsed ? 'grid-cols-1' : 'grid-cols-2']}>
+      <Button size="sm" title="Create diagram" onclick={() => openCreation('diagram')}>
+        <PlusIcon />
+        <span class:sr-only={sidebarCollapsed}>Diagram</span>
+      </Button>
       <Button
-        class="border-white/15 bg-white/5 text-slate-100 hover:bg-white/10"
         variant="outline"
         size="sm"
         title="Create folder"
@@ -288,18 +332,7 @@
         <span class:sr-only={sidebarCollapsed}>Folder</span>
       </Button>
       <Button
-        class="bg-rose-600 text-white hover:bg-rose-500"
-        size="sm"
-        title="Create diagram"
-        onclick={() => openCreation('diagram')}>
-        <PlusIcon />
-        <span class:sr-only={sidebarCollapsed}>Diagram</span>
-      </Button>
-    </div>
-
-    <div class="px-3 pb-3">
-      <Button
-        class="w-full border-white/15 bg-white/5 text-slate-100 hover:bg-white/10"
+        class={sidebarCollapsed ? undefined : 'col-span-2'}
         size="sm"
         variant="outline"
         aria-label="Import SQL"
@@ -308,153 +341,110 @@
         ><ImportIcon /><span class:sr-only={sidebarCollapsed}>Import SQL</span></Button>
     </div>
 
-    {#if creation && !sidebarCollapsed}
-      <form
-        class="mx-4 mb-4 space-y-3 rounded-lg border border-white/10 bg-white/5 p-3"
-        onsubmit={create}>
-        <label for="new-item-name" class="block text-xs font-medium text-slate-300">
-          {creation === 'folder' ? 'Folder name' : 'Diagram title'}
-        </label>
-        <Input
-          id="new-item-name"
-          class="border-white/15 bg-slate-900 text-white"
-          maxlength={creation === 'folder' ? 120 : 160}
-          required
-          autofocus
-          bind:value={name} />
-        {#if tree?.folders.length}
-          <label for="new-item-folder" class="block text-xs font-medium text-slate-300">
-            {creation === 'folder' ? 'Parent folder' : 'Folder'}
-          </label>
-          <select
-            id="new-item-folder"
-            class="h-9 w-full rounded-md border border-white/15 bg-slate-900 px-2 text-sm"
-            bind:value={folderId}>
-            <option value="">Workspace root</option>
-            {#each tree.folders as folder (folder.id)}
-              <option value={folder.id}>{folderLabel(folder.id)}</option>
-            {/each}
-          </select>
-        {/if}
-        <div class="flex justify-end gap-2">
-          <Button class="text-slate-300" variant="ghost" size="sm" onclick={() => (creation = null)}
-            >Cancel</Button>
-          <Button
-            class="bg-white text-slate-950 hover:bg-slate-200"
-            size="sm"
-            type="submit"
-            disabled={creating}>Create</Button>
-        </div>
-      </form>
-    {/if}
-
-    {#if management && tree && !sidebarCollapsed}
-      <form
-        class="mx-4 mb-4 space-y-3 rounded-lg border border-white/10 bg-white/5 p-3"
-        aria-label={`Manage ${management.kind}`}
-        onsubmit={updateItem}>
-        <label for="manage-item-name" class="block text-xs font-medium text-slate-300">
-          {management.kind === 'folder' ? 'Folder name' : 'Diagram title'}
-        </label>
-        <Input
-          id="manage-item-name"
-          class="border-white/15 bg-slate-900 text-white"
-          required
-          bind:value={managementName} />
-        <label for="manage-item-parent" class="block text-xs font-medium text-slate-300">
-          {management.kind === 'folder' ? 'Parent folder' : 'Folder'}
-        </label>
-        <select
-          id="manage-item-parent"
-          class="h-9 w-full rounded-md border border-white/15 bg-slate-900 px-2 text-sm"
-          bind:value={managementParentId}>
-          <option value="">Workspace root</option>
-          {#each tree.folders as folder (folder.id)}
-            {#if management.kind === 'diagram' || !unavailableFolderTargets.includes(folder.id)}
-              <option value={folder.id}>{folderLabel(folder.id)}</option>
+    <div class="space-y-0.5 px-3 pb-2">
+      {#each [{ active: !page.params.diagramId && !view && !openFolder, href: home, Icon: HomeIcon, label: 'All diagrams' }, { active: view === 'favorites', href: `${home}?view=favorites`, Icon: FavoriteIcon, label: 'Favorites' }] as { active, href, Icon, label } (label)}
+        <a
+          class={[
+            'flex h-9 items-center rounded-lg text-sm',
+            sidebarCollapsed ? 'justify-center' : 'gap-2.5 px-2',
+            active ? 'bg-[var(--canvas-bar-active)]/60 font-medium' : 'hover:bg-muted'
+          ]}
+          {href}
+          title={label}
+          aria-label={label}
+          aria-current={active ? 'page' : undefined}
+          onclick={() => (sidebarOpen = false)}>
+          <Icon class="size-[18px] shrink-0" />
+          {#if !sidebarCollapsed}
+            <span class="flex-1">{label}</span>
+            {#if label === 'Favorites'}
+              <span class="text-xs text-muted-foreground"
+                >{tree?.diagrams.filter((diagram) => isFavorite(diagram.id)).length || ''}</span>
             {/if}
-          {/each}
-        </select>
-        <div class="flex justify-between gap-2">
-          <Button
-            type="button"
-            variant="destructive"
-            size="sm"
-            disabled={mutating}
-            onclick={deleteItem}>
-            Delete
-          </Button>
-          <div class="flex gap-2">
-            <Button
-              class="text-slate-300"
-              type="button"
-              variant="ghost"
-              size="sm"
-              onclick={() => (management = null)}>Cancel</Button>
-            <Button class="bg-white text-slate-950" size="sm" type="submit" disabled={mutating}>
-              Save
-            </Button>
-          </div>
-        </div>
-      </form>
-    {/if}
+          {/if}
+        </a>
+      {/each}
+    </div>
 
     <nav
-      class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 pb-4"
+      class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto border-t px-3 py-3"
       aria-label="Workspace diagrams">
       {#if !tree && !error}
-        <p class="px-2 py-4 text-sm text-slate-500" role="status">Loading documents…</p>
+        <p class="px-2 py-4 text-sm text-muted-foreground" role="status">Loading documents…</p>
       {:else if rows.length === 0}
-        <p class="px-2 py-4 text-sm leading-6 text-slate-500">
-          No diagrams yet. Create one to begin.
-        </p>
+        {#if !sidebarCollapsed}
+          <p class="px-2 py-2 text-sm leading-6 text-muted-foreground">
+            No diagrams yet. Create one to begin.
+          </p>
+        {/if}
       {:else}
         {#each rows as row (row.folder?.id ?? row.diagram?.id)}
           {#if row.folder}
+            {@const folder = row.folder}
+            {@const closed = closedFolders.has(folder.id)}
             <div
               class={[
-                'flex h-9 items-center rounded-md text-sm text-slate-400 hover:bg-white/5',
-                sidebarCollapsed ? 'justify-center' : 'gap-2 pr-1'
+                'flex h-8 items-center rounded-lg text-sm text-muted-foreground',
+                sidebarCollapsed ? 'justify-center' : 'gap-1 pr-1',
+                openFolder === folder.id
+                  ? 'bg-[var(--canvas-bar-active)]/60 text-foreground'
+                  : 'hover:bg-muted'
               ]}
-              title={row.folder.name}
-              style:padding-left={sidebarCollapsed ? undefined : `${0.5 + row.depth * 0.8}rem`}>
-              {#if !sidebarCollapsed}<ChevronRight class="size-4" />{/if}
-              <FolderIcon class="size-4" />
-              {#if !sidebarCollapsed}
-                <span class="min-w-0 flex-1 truncate">{row.folder.name}</span>
+              title={folder.name}
+              style:padding-left={sidebarCollapsed ? undefined : `${row.depth * 0.8}rem`}>
+              {#if sidebarCollapsed}
+                <FolderIcon class="size-4" />
+              {:else}
                 <button
-                  class="grid size-7 shrink-0 place-items-center rounded hover:bg-white/10 hover:text-white"
-                  aria-label={`Manage folder ${row.folder.name}`}
-                  onclick={() => row.folder && openManagement('folder', row.folder.id)}
-                  ><MoreIcon /></button>
+                  class="grid size-6 shrink-0 place-items-center rounded hover:text-foreground"
+                  aria-label={`${closed ? 'Open' : 'Close'} folder ${folder.name}`}
+                  aria-expanded={!closed}
+                  onclick={() =>
+                    closed ? closedFolders.delete(folder.id) : closedFolders.add(folder.id)}
+                  ><ChevronRight
+                    class={['size-4 transition-transform', !closed && 'rotate-90']} /></button>
+                <a
+                  class="flex min-w-0 flex-1 items-center gap-2 self-stretch"
+                  href={`${home}?folder=${folder.id}`}
+                  onclick={() => (sidebarOpen = false)}
+                  ><FolderIcon class="size-4 shrink-0" /><span class="truncate">{folder.name}</span
+                  ></a>
+                <button
+                  class="grid size-7 shrink-0 place-items-center rounded hover:text-foreground"
+                  aria-label={`Manage folder ${folder.name}`}
+                  onclick={() => openManagement('folder', folder.id)}><MoreIcon /></button>
               {/if}
             </div>
           {:else if row.diagram}
+            {@const diagram = row.diagram}
+            {@const active = page.params.diagramId === diagram.id}
             <div
               class={[
-                'flex h-9 items-center rounded-md hover:bg-white/10',
+                'flex h-8 items-center rounded-lg',
                 !sidebarCollapsed && 'pr-1',
-                page.url.pathname.endsWith(`/diagram/${row.diagram.id}`) && 'bg-white/10'
+                active ? 'bg-[var(--canvas-bar-active)]/60 font-medium' : 'hover:bg-muted'
               ]}
-              style:padding-left={sidebarCollapsed ? undefined : `${0.5 + row.depth * 0.8}rem`}>
+              style:padding-left={sidebarCollapsed
+                ? undefined
+                : `${(row.depth ? 1.75 : 0.5) + Math.max(0, row.depth - 1) * 0.8}rem`}>
               <a
                 class={[
-                  'flex h-full min-w-0 flex-1 items-center text-sm text-slate-200',
+                  'flex h-full min-w-0 flex-1 items-center text-sm',
                   sidebarCollapsed ? 'justify-center' : 'gap-2'
                 ]}
-                aria-label={row.diagram.title}
-                title={row.diagram.title}
-                href={`${base}/workspace/${params.workspaceId}/diagram/${row.diagram.id}`}
+                aria-label={diagram.title}
+                aria-current={active ? 'page' : undefined}
+                title={diagram.title}
+                href={`${home}/diagram/${diagram.id}`}
                 onclick={() => (sidebarOpen = false)}>
-                <DiagramIcon class="size-4 shrink-0 text-rose-400" />
-                {#if !sidebarCollapsed}<span class="truncate">{row.diagram.title}</span>{/if}
+                <DiagramIcon class="size-4 shrink-0 text-muted-foreground" />
+                {#if !sidebarCollapsed}<span class="truncate">{diagram.title}</span>{/if}
               </a>
               {#if !sidebarCollapsed}
                 <button
-                  class="grid size-7 shrink-0 place-items-center rounded text-slate-400 hover:bg-white/10 hover:text-white"
-                  aria-label={`Manage diagram ${row.diagram.title}`}
-                  onclick={() => row.diagram && openManagement('diagram', row.diagram.id)}
-                  ><MoreIcon /></button>
+                  class="grid size-7 shrink-0 place-items-center rounded text-muted-foreground hover:text-foreground"
+                  aria-label={`Manage diagram ${diagram.title}`}
+                  onclick={() => openManagement('diagram', diagram.id)}><MoreIcon /></button>
               {/if}
             </div>
           {/if}
@@ -464,19 +454,24 @@
 
     <footer
       class={[
-        'flex items-center border-t border-white/10 py-4',
-        sidebarCollapsed ? 'justify-center px-3' : 'justify-between gap-3 px-4'
+        'flex items-center gap-2 border-t py-3',
+        sidebarCollapsed ? 'flex-col justify-center px-3' : 'px-4'
       ]}>
       {#if !sidebarCollapsed}
-        <div class="min-w-0">
+        <span
+          class="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--canvas-bar-active)] text-xs font-semibold uppercase"
+          aria-hidden="true">{auth.current.user?.displayName.trim()[0] ?? ''}</span>
+        <div class="min-w-0 flex-1">
           <p class="truncate text-sm">{auth.current.user?.displayName ?? ''}</p>
-          <p class="truncate text-xs text-slate-500">{auth.current.user?.email ?? ''}</p>
+          <p class="truncate text-xs text-muted-foreground">{auth.current.user?.email ?? ''}</p>
         </div>
       {/if}
+      <AppearanceToggle iconOnly />
       <Button
-        class="text-slate-400 hover:bg-white/10 hover:text-white"
+        class="size-8 shrink-0 text-muted-foreground"
         variant="ghost"
         size="icon"
+        title="Sign out"
         aria-label="Sign out"
         onclick={logout}><SignOutIcon /></Button>
     </footer>
@@ -493,7 +488,9 @@
       <span class="ml-2 truncate font-medium">{tree?.workspace.name ?? 'Workspace'}</span>
     </div>
     {#if error}
-      <div class="border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700" role="alert">
+      <div
+        class="border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive"
+        role="alert">
         {error}
       </div>
     {/if}
@@ -501,7 +498,7 @@
       {#if auth.current.status === 'authenticated'}
         {@render children()}
       {:else}
-        <div class="grid h-full place-items-center text-sm text-slate-500" role="status">
+        <div class="grid h-full place-items-center text-sm text-muted-foreground" role="status">
           Checking your session…
         </div>
       {/if}
@@ -509,3 +506,62 @@
   </main>
 </div>
 <SqlImportDialog bind:open={sqlImportOpen} onImport={importSchema} />
+{#if creation}
+  <CreateDialog
+    {...creation}
+    folders={tree?.folders ?? []}
+    onclose={() => (creation = null)}
+    oncreate={create} />
+{/if}
+{#if management && tree}
+  {@const { id, kind } = management}
+  <Dialog.Root
+    open
+    onOpenChange={(open) => {
+      if (!open) management = null;
+    }}>
+    <Dialog.Content class="sm:max-w-md">
+      <form class="space-y-4" aria-label={`Manage ${kind}`} onsubmit={updateItem}>
+        <Dialog.Header>
+          <Dialog.Title>{kind === 'folder' ? 'Folder' : 'Diagram'} settings</Dialog.Title>
+          <Dialog.Description>Rename it, or move it to another folder.</Dialog.Description>
+        </Dialog.Header>
+        <div class="space-y-1.5">
+          <label for="manage-item-name" class="block text-xs font-medium">
+            {kind === 'folder' ? 'Folder name' : 'Diagram title'}
+          </label>
+          <Input id="manage-item-name" required bind:value={managementName} />
+        </div>
+        <div class="space-y-1.5">
+          <label for="manage-item-parent" class="block text-xs font-medium">
+            {kind === 'folder' ? 'Parent folder' : 'Folder'}
+          </label>
+          <select
+            id="manage-item-parent"
+            class="h-10 w-full rounded-md border border-input bg-background px-2 text-sm"
+            bind:value={managementParentId}>
+            <option value="">Workspace root</option>
+            {#each tree.folders as folder (folder.id)}
+              {#if kind === 'diagram' || !unavailableFolderTargets.includes(folder.id)}
+                <option value={folder.id}>{folderLabel(folder.id)}</option>
+              {/if}
+            {/each}
+          </select>
+        </div>
+        {#if error}<p class="text-sm text-destructive" role="alert">{error}</p>{/if}
+        <div class="flex justify-between gap-2">
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={mutating}
+            onclick={() => remove(kind, id)}>Delete</Button>
+          <div class="flex gap-2">
+            <Button type="button" variant="ghost" onclick={() => (management = null)}
+              >Cancel</Button>
+            <Button type="submit" disabled={mutating}>Save</Button>
+          </div>
+        </div>
+      </form>
+    </Dialog.Content>
+  </Dialog.Root>
+{/if}

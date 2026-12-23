@@ -21,6 +21,18 @@ export const folderDescendantIds = (folders: Folder[], folderId: string): Set<st
   return descendants;
 };
 
+/** A folder and the folders it is in, outermost first. */
+export const folderPath = (folders: Folder[], id: string | null | undefined): Folder[] => {
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const path: Folder[] = [];
+  let folder = id ? byId.get(id) : undefined;
+  while (folder && !path.includes(folder)) {
+    path.unshift(folder);
+    folder = folder.parentId ? byId.get(folder.parentId) : undefined;
+  }
+  return path;
+};
+
 export const replaceTreeFolder = (tree: WorkspaceTree, updated: Folder): WorkspaceTree => ({
   ...tree,
   folders: tree.folders.map((folder) => (folder.id === updated.id ? updated : folder))

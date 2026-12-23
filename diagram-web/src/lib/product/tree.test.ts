@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   folderDescendantIds,
+  folderPath,
   removeTreeDiagram,
   removeTreeFolder,
   replaceTreeDiagram,
@@ -133,4 +134,26 @@ const makeTree = (): WorkspaceTree => ({
     }
   ],
   workspace: { ...common, id: 'w', kind: 'personal', name: 'Workspace', ownerId: 'u' }
+});
+
+describe('folderPath', () => {
+  const folder = (id: string, parentId: string | null): Folder => ({
+    ...common,
+    createdById: 'u',
+    id,
+    name: id,
+    parentId,
+    path: id,
+    workspaceId: 'w'
+  });
+
+  it('lists the folders from the root down to the given one', () => {
+    const folders = [folder('c', 'b'), folder('a', null), folder('b', 'a')];
+    expect(folderPath(folders, 'c').map(({ id }) => id)).toEqual(['a', 'b', 'c']);
+    expect(folderPath(folders, null)).toEqual([]);
+  });
+
+  it('stops at folders that contain each other', () => {
+    expect(folderPath([folder('a', 'b'), folder('b', 'a')], 'a')).toHaveLength(2);
+  });
 });

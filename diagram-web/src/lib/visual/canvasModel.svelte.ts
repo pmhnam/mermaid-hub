@@ -14,6 +14,7 @@ import {
 } from './canvasGraph';
 import {
   emptyVisualLayout,
+  isVisualLayoutSupported,
   layoutEngineFromDocument,
   updateMermaidDocumentLayout,
   type VisualLayout
@@ -21,12 +22,22 @@ import {
 import { LayoutHistory } from './layoutHistory';
 import { EdgeControls } from './edgeControls';
 
+export type FlowDirection = 'BT' | 'LR' | 'RL' | 'TB';
+
 export interface CanvasDocument {
   code: string;
   config: string;
   visualLayout?: VisualLayout;
   resetView?: boolean;
 }
+
+interface DocumentEntry {
+  after: CanvasDocument;
+  before: CanvasDocument;
+  /** The positions are only there to be restored along with the code, not part of the edit. */
+  carriesLayout: boolean;
+}
+
 export class CanvasModel {
   graph = $state.raw<CanvasGraph>({ edges: [], items: [], nodes: [] });
   selected = $state<string[]>([]);
@@ -44,12 +55,23 @@ export class CanvasModel {
   config = $state('');
   type = $state('');
   svg = $state.raw<SVGSVGElement>();
-  layout: VisualLayout = emptyVisualLayout('dagre');
+  /** Whether nodes can move between groups by dragging, and what to do when they did. */
+  regroup?: (keys: string[], group: string | null) => boolean;
+  /** Direction the diagram flows in, when it can be changed. */
+  direction = $state.raw<{ set: (value: FlowDirection) => void; value: FlowDirection } | null>(
+    null
+  );
+  /**
+   * What stays in place in the next drawing, when it comes from an edit on the canvas: the
+   * view only, or also every node that was positioned by hand.
+   */
+  keep?: { nodes: boolean; renamed?: { from: string; to: string } };
+  layout = $state.raw<VisualLayout>(emptyVisualLayout('dagre'));
   private history = new LayoutHistory();
   private past: ('layout' | 'document')[] = [];
   private future: ('layout' | 'document')[] = [];
-  private documents: { before: CanvasDocument; after: CanvasDocument }[] = [];
-  private documentRedo: { before: CanvasDocument; after: CanvasDocument }[] = [];
+  private documents: DocumentEntry[] = [];
+  private documentRedo: DocumentEntry[] = [];
   private cleanup?: () => void;
   private edgeControls?: EdgeControls;
   constructor(
@@ -107,7 +129,10 @@ export class CanvasModel {
       if (!event.isPrimary || event.button !== 0 || this.camera.isSpacePanning) return;
       start = { x: event.clientX, y: event.clientY };
       moved = false;
-      if ((event.target as Element).closest('[data-canvas-id]')) return;
+      const target = event.target as Element;
+      if (target.closest('[data-canvas-id]')) return;
+      // The frame of a group is dragged like a node; Shift still selects what is inside it.
+      if (target.closest('[data-visual-cluster]') && !event.shiftKey) return;
       // Touch background drags belong to Hammer's pan gesture, not marquee selection.
       if (event.pointerType === 'touch') return;
       const viewport = this.camera.viewport();
@@ -290,13 +315,41 @@ export class CanvasModel {
   }
   commitLayout(layout: VisualLayout, record = true): void {
     if (!this.options.editable()) return;
+    if (record) this.finishNudge();
     if (record && this.history.record(this.layout, layout)) this.recordOperation('layout');
     this.layout = layout;
     this.options.layout(layout);
     this.refresh();
   }
+  private nudged?: { from: VisualLayout; timer: ReturnType<typeof setTimeout> };
+  /** Moves the selected nodes a little. Repeated steps are undone together. */
+  nudge(x: number, y: number): boolean {
+    if (!this.options.editable() || !this.nodeIds.length || !isVisualLayoutSupported(this.type))
+      return false;
+    const from = this.nudged?.from ?? this.layout;
+    clearTimeout(this.nudged?.timer);
+    this.nudged = { from, timer: setTimeout(() => this.finishNudge(), 600) };
+    const offsets = { ...this.layout.offsets };
+    for (const id of this.nodeIds)
+      offsets[id] = { x: (offsets[id]?.x ?? 0) + x, y: (offsets[id]?.y ?? 0) + y };
+    this.commitLayout({ ...this.layout, mode: 'manual', offsets }, false);
+    return true;
+  }
+  private finishNudge(): void {
+    const { nudged } = this;
+    if (!nudged) return;
+    clearTimeout(nudged.timer);
+    this.nudged = undefined;
+    if (this.history.record(nudged.from, this.layout)) this.recordOperation('layout');
+    this.refresh();
+  }
+  selectAll(): void {
+    this.selected = this.graph.nodes.map((node) => node.id);
+    this.refresh();
+  }
   undo(redo = false): void {
     if (!this.options.editable()) return;
+    this.finishNudge();
     if (this.edgeControls?.cancelActive()) return;
     const kind = (redo ? this.future : this.past).pop();
     let applied = false;
@@ -304,7 +357,7 @@ export class CanvasModel {
       const entry = (redo ? this.documentRedo : this.documents).pop();
       if (entry) {
         const expected = redo ? entry.before : entry.after;
-        const next = redo ? entry.after : entry.before;
+        const restored = redo ? entry.after : entry.before;
         const layoutMatches =
           !expected.visualLayout ||
           (this.layout.engine === expected.visualLayout.engine &&
@@ -314,12 +367,17 @@ export class CanvasModel {
               JSON.stringify(Object.entries(expected.visualLayout.offsets).sort()) &&
             JSON.stringify(Object.entries(this.layout.edgeRoutes ?? {}).sort()) ===
               JSON.stringify(Object.entries(expected.visualLayout.edgeRoutes ?? {}).sort()));
+        const next =
+          !layoutMatches && entry.carriesLayout
+            ? { ...restored, visualLayout: this.layout }
+            : restored;
         if (
-          layoutMatches &&
+          (layoutMatches || entry.carriesLayout) &&
           this.code === expected.code &&
           this.config === expected.config &&
           this.options.document(expected, next)
         ) {
+          this.keep = next.resetView ? undefined : { nodes: false };
           this.code = next.code;
           this.config = next.config;
           if (next.visualLayout) this.layout = next.visualLayout;
@@ -391,8 +449,15 @@ export class CanvasModel {
     }
     this.commitLayout({ ...this.layout, mode: 'manual', offsets });
   }
-  async editDocument(after: CanvasDocument): Promise<boolean> {
+  async editDocument(
+    edited: CanvasDocument,
+    renamed?: { from: string; to: string }
+  ): Promise<boolean> {
     if (!this.options.editable()) return false;
+    this.finishNudge();
+    // Positions set by hand are adjusted to the new drawing, so undo has to bring them back.
+    const carriesLayout = !edited.visualLayout && this.layout.mode === 'manual';
+    const after = carriesLayout ? { ...edited, visualLayout: this.layout } : edited;
     const before = {
       code: this.code,
       config: this.config,
@@ -401,10 +466,15 @@ export class CanvasModel {
     };
     try {
       await parse(after.code);
-      if (!this.options.document(before, after))
+      this.keep = after.resetView
+        ? undefined
+        : { nodes: after.visualLayout?.mode === 'manual', renamed };
+      if (!this.options.document(before, after)) {
+        this.keep = undefined;
         throw new Error('The diagram changed. Reopen properties and retry.');
-      this.message = 'Changes applied.';
-      this.documents.push({ before, after });
+      }
+      this.message = '';
+      this.documents.push({ after, before, carriesLayout });
       if (this.documents.length > 100) this.documents.shift();
       this.recordOperation('document');
       this.code = after.code;
@@ -419,7 +489,16 @@ export class CanvasModel {
       return false;
     }
   }
+  /** Stores positions that belong to the last document edit; undo treats both as one step. */
+  settle(layout: VisualLayout): void {
+    const entry = this.documents.at(-1);
+    if (entry?.after.visualLayout && this.past.at(-1) === 'document')
+      entry.after = { ...entry.after, visualLayout: layout };
+    this.commitLayout(layout, false);
+  }
   destroy(): void {
+    clearTimeout(this.nudged?.timer);
+    this.nudged = undefined;
     this.cleanup?.();
     this.cleanup = undefined;
     this.edgeControls?.destroy();

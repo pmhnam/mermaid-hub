@@ -2,6 +2,7 @@
   import type { CanvasModel } from '$/visual/canvasModel.svelte';
   import { elementBounds, unionBounds, type Bounds } from '$/visual/canvasGraph';
   import type { CanvasViewport } from '$/util/panZoom';
+  import MapIcon from '~icons/material-symbols/map-outline-rounded';
   let { model }: { model: CanvasModel } = $props();
   let open = $state(false);
   let frame = $state<CanvasViewport>();
@@ -34,12 +35,13 @@
 
 {#if nodes.length && frame}
   <div
-    class="absolute right-3 bottom-16 z-20 rounded-lg border bg-background/95 shadow-sm"
+    data-canvas-chrome
+    class="canvas-bar absolute right-3 bottom-16 z-20"
     data-testid="canvas-minimap">
     <button
-      class="w-full px-3 py-1 text-xs text-muted-foreground"
+      class="flex w-full items-center justify-center gap-1 rounded-xl px-3 py-1.5 text-xs"
       aria-expanded={open}
-      onclick={() => (open = !open)}>Minimap {open ? '−' : '+'}</button>
+      onclick={() => (open = !open)}><MapIcon class="size-4" />Minimap {open ? '−' : '+'}</button>
     {#if open && bounds}
       <svg
         bind:this={map}

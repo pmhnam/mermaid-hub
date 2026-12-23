@@ -1,4 +1,5 @@
 import { parseDocument } from 'yaml';
+import type { MERMAID_THEMES } from '$/constants';
 import { buildSourceNavigationIndex } from '$/util/sourceNavigationIndex';
 import type { CanvasDocument } from './canvasModel.svelte';
 import type { VisualLayout } from './layout';
@@ -59,21 +60,70 @@ export const renameErEntity = (code: string, oldName: string, name: string): str
   return code;
 };
 
-export const themeDocument = (
+const FRONTMATTER = /^(\uFEFF?---[^\S\r\n]*\r?\n)([\s\S]*?)(\r?\n---)/;
+
+const record = (value: unknown): Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+
+/**
+ * Changes Mermaid settings (`null` removes one). They are kept in the config; a frontmatter
+ * block wins over it, so a setting that is already made there is changed there as well.
+ */
+export const setDocumentConfig = (
   document: CanvasDocument,
-  palette: 'default' | 'dark' | 'forest' | 'neutral'
+  changes: { path: string[]; value: string | null }[]
 ): CanvasDocument => {
-  const frontmatter = document.code.match(/^(---\r?\n)([\s\S]*?)(\r?\n---)/);
-  const config = { ...JSON.parse(document.config), theme: palette };
+  const config = record(JSON.parse(document.config.trim() || '{}'));
+  for (const { path, value } of changes) {
+    let parent = config;
+    for (const key of path.slice(0, -1)) {
+      if (value !== null) parent[key] = { ...record(parent[key]) };
+      parent = record(parent[key]);
+    }
+    const key = path[path.length - 1];
+    if (value === null) Reflect.deleteProperty(parent, key);
+    else parent[key] = value;
+  }
   let code = document.code;
+  const frontmatter = FRONTMATTER.exec(document.code);
   if (frontmatter) {
     const yaml = parseDocument(frontmatter[2]);
     if (yaml.errors.length) throw new Error('Invalid frontmatter');
-    yaml.setIn(['config', 'theme'], palette);
-    code = `---\n${yaml.toString()}---${code.slice(frontmatter[0].length)}`;
+    const known = changes.filter(({ path }) => yaml.hasIn(['config', ...path]));
+    for (const { path, value } of known)
+      if (value === null) yaml.deleteIn(['config', ...path]);
+      else yaml.setIn(['config', ...path], value);
+    if (known.length)
+      code = `${frontmatter[1]}${yaml.toString().trimEnd()}${frontmatter[3]}${code.slice(frontmatter[0].length)}`;
   }
   return { code, config: JSON.stringify(config, null, 2) };
 };
+
+/** The settings in effect: the config with those of the frontmatter on top. */
+export const documentConfig = (document: CanvasDocument): Record<string, unknown> => {
+  const parse = (read: () => unknown): Record<string, unknown> => {
+    try {
+      return record(read());
+    } catch {
+      return {};
+    }
+  };
+  const config = parse(() => JSON.parse(document.config.trim() || '{}'));
+  const frontmatter = FRONTMATTER.exec(document.code);
+  const own = frontmatter ? record(parse(() => parseDocument(frontmatter[2]).toJS()).config) : {};
+  return {
+    ...config,
+    ...own,
+    themeVariables: { ...record(config.themeVariables), ...record(own.themeVariables) }
+  };
+};
+
+export const themeDocument = (
+  document: CanvasDocument,
+  theme: (typeof MERMAID_THEMES)[number]
+): CanvasDocument => setDocumentConfig(document, [{ path: ['theme'], value: theme }]);
 
 /** Carries saved positions, edge routes and group assignments over to a renamed node. */
 export const renameLayoutNode = (

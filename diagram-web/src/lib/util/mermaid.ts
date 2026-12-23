@@ -8,16 +8,19 @@ import mermaid from 'mermaid';
 mermaid.registerLayoutLoaders([...elkLayouts, ...tidyTreeLayouts]);
 const init = mermaid.registerExternalDiagrams([zenuml]);
 
-export const render = async (
-  config: MermaidConfig,
-  code: string,
-  id: string
-): Promise<RenderResult> => {
-  await init;
+// Mermaid keeps one configuration for the whole page. Drawings take turns, so a thumbnail
+// cannot change the theme of the diagram that is being drawn at the same time.
+let lastRender: Promise<unknown> = Promise.resolve();
 
-  // Should be able to call this multiple times without any issues.
-  mermaid.initialize(config);
-  return await mermaid.render(id, code);
+export const render = (config: MermaidConfig, code: string, id: string): Promise<RenderResult> => {
+  const result = lastRender.then(async () => {
+    await init;
+    // Should be able to call this multiple times without any issues.
+    mermaid.initialize(config);
+    return await mermaid.render(id, code);
+  });
+  lastRender = result.catch(() => undefined);
+  return result;
 };
 
 export const parse = async (code: string) => {

@@ -6,6 +6,21 @@ const record = (value: unknown): Record<string, unknown> =>
     ? (value as Record<string, unknown>)
     : {};
 
+const DARK_VARIANTS: Record<string, MermaidConfig['theme']> = {
+  neo: 'neo-dark',
+  'neo-dark': 'neo-dark',
+  redux: 'redux-dark',
+  'redux-color': 'redux-dark-color',
+  'redux-dark': 'redux-dark',
+  'redux-dark-color': 'redux-dark-color'
+};
+
+/** The theme a diagram is drawn with when the app is dark. */
+export const darkVariant = (theme: unknown): MermaidConfig['theme'] =>
+  (typeof theme === 'string' && Object.hasOwn(DARK_VARIANTS, theme)
+    ? DARK_VARIANTS[theme]
+    : undefined) ?? 'dark';
+
 /** Appearance is local to the viewer, not an edit to the shared diagram. */
 export const diagramForAppearance = (
   code: string,
@@ -15,7 +30,7 @@ export const diagramForAppearance = (
   if (appearance !== 'dark') return { code, config };
   const renderedConfig: MermaidConfig = {
     ...config,
-    theme: 'dark',
+    theme: darkVariant(config.theme),
     themeVariables: { ...record(config.themeVariables), darkMode: true }
   };
   // Mermaid frontmatter wins over initialize(). Override only the render copy,
@@ -30,7 +45,7 @@ export const diagramForAppearance = (
   const diagramConfig = record(metadata.config);
   document.set('config', {
     ...diagramConfig,
-    theme: 'dark',
+    theme: darkVariant(diagramConfig.theme ?? config.theme),
     themeVariables: { ...record(diagramConfig.themeVariables), darkMode: true }
   });
   return {

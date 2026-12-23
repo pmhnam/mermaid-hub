@@ -7,7 +7,7 @@
   import { markdown } from '@codemirror/lang-markdown';
   import { yamlFrontmatter } from '@codemirror/lang-yaml';
   import { language } from '@codemirror/language';
-  import { Compartment, EditorSelection, EditorState } from '@codemirror/state';
+  import { Compartment, EditorSelection, EditorState, Transaction } from '@codemirror/state';
   import { EditorView } from '@codemirror/view';
   import { vsCodeDark } from '@fsegurai/codemirror-theme-vscode-dark';
   import { vsCodeLight } from '@fsegurai/codemirror-theme-vscode-light';
@@ -119,6 +119,16 @@
     const isCodeJson = editorMode === 'config';
     if (stateLanguage && isStateJson === isCodeJson) {
       return;
+    }
+    if (collaboration) {
+      // The binding only follows changes, so the editor has to start with the shared text.
+      const shared = (isCodeJson ? collaboration.config : collaboration.code).toString();
+      editorView.dispatch({ effects: collaborationCompartment.reconfigure([]) });
+      currentText = shared;
+      editorView.dispatch({
+        annotations: Transaction.addToHistory.of(false),
+        changes: { from: 0, insert: shared, to: editorView.state.doc.length }
+      });
     }
     editorView.dispatch({
       effects: [

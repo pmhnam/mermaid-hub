@@ -10,7 +10,7 @@
     <Popover.Trigger
       aria-label="Appearance"
       title={`Appearance: ${userPrefersMode.current}`}
-      class="grid size-8 shrink-0 place-items-center rounded-md border border-white/15 bg-white/5 text-slate-100 hover:bg-white/10 [&_svg]:size-4"
+      class="grid size-8 shrink-0 place-items-center rounded-md border bg-background text-foreground hover:bg-muted [&_svg]:size-4"
       ><ThemeIcon /></Popover.Trigger>
     <Popover.Content side="right" align="start" class="w-32 p-1">
       {#each ['light', 'dark', 'system'] as preference (preference)}

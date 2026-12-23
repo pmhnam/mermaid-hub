@@ -91,12 +91,16 @@ export class PanZoomState {
     if (bounds) this.fitBounds(bounds);
   }
 
-  public fitBounds(bounds: Bounds): void {
+  public fitBounds(bounds: Bounds, maxPercent = 400): void {
     if (!this.pzoom) return;
     const { width, height } = this.pzoom.getSizes();
+    // Hidden, for example behind the code on a phone: it is fitted once it shows.
+    if (width <= 0 || height <= 0) return;
     this.setPercent(
       Math.min(
-        (width - 96) / Math.max(bounds.width, 1),
+        maxPercent / 100,
+        (width - (width > 640 ? this.fitMargin : Math.min(this.fitMargin, 130))) /
+          Math.max(bounds.width, 1),
         (height - 128) / Math.max(bounds.height, 1)
       ) * 100
     );
@@ -115,7 +119,25 @@ export class PanZoomState {
   }
 
   public isPanEnabled: boolean;
-  public isSpacePanning = false;
+  /** Automatic fitting never enlarges a diagram beyond this. */
+  public maxFitPercent = 400;
+  /** Space kept free left and right together, for toolbars at the edges. */
+  public fitMargin = 96;
+  private spaceHeld = false;
+  private panTool = false;
+
+  /** Dragging moves the canvas, whatever is under the pointer (Space held, or the hand tool). */
+  public get isSpacePanning(): boolean {
+    return this.spaceHeld || this.panTool;
+  }
+  public get isPanTool(): boolean {
+    return this.panTool;
+  }
+  public setPanTool(enabled: boolean): void {
+    this.panTool = enabled;
+    this.svg?.classList.toggle('pan-tool', enabled);
+    this.notify();
+  }
   public onPanZoomChange?: (pan: Point, zoom: number) => void;
 
   constructor() {
@@ -236,8 +258,9 @@ export class PanZoomState {
     // Locking entity dragging must never disable wheel/pinch zoom on a new SVG.
     this.setPanEnabled(this.isPanEnabled);
     this.removeShortcuts = setupCanvasShortcuts(diagramView, (enabled) => {
-      this.isSpacePanning = enabled;
+      this.spaceHeld = enabled;
     });
+    diagramView.classList.toggle('pan-tool', this.panTool);
     this.pan = this.pzoom.getPan();
     this.zoom = this.pzoom.getZoom();
     this.initializing = false;
@@ -277,7 +300,7 @@ export class PanZoomState {
 
   public reset() {
     const viewport = this.viewport();
-    if (viewport && this.pzoom) this.fitBounds(viewport.getBBox());
+    if (viewport && this.pzoom) this.fitBounds(viewport.getBBox(), this.maxFitPercent);
     this.isDirty = false;
   }
 

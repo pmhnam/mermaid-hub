@@ -1,8 +1,7 @@
 <script lang="ts">
   import { base } from '$app/paths';
   import Editor from '$lib/components/Editor.svelte';
-  import LayoutToolbar from '$lib/components/LayoutToolbar.svelte';
-  import PanZoomToolbar from '$lib/components/PanZoomToolbar.svelte';
+  import CodeToggle from '$lib/components/canvas/CodeToggle.svelte';
   import View from '$lib/components/View.svelte';
   import { Button } from '$lib/components/ui/button';
   import AppearanceToggle from '$lib/components/AppearanceToggle.svelte';
@@ -23,6 +22,7 @@
   } from '$lib/product/public-share';
   import type { PublicDiagram } from '$lib/product/types';
   import type { SourceRange, SourceSelectionRequest } from '$lib/types';
+  import { editorPanelOpen } from '$lib/util/editorPanel.svelte';
   import { PanZoomState } from '$lib/util/panZoom';
   import {
     updateMermaidDocumentLayout,
@@ -39,7 +39,6 @@
   import { onMount, tick } from 'svelte';
   import CodeIcon from '~icons/custom/code';
   import DownloadIcon from '~icons/material-symbols/download';
-  import FullscreenIcon from '~icons/material-symbols/fullscreen-rounded';
   import PreviewIcon from '~icons/material-symbols/visibility-outline-rounded';
   import SettingsIcon from '~icons/material-symbols/settings-outline-rounded';
 
@@ -55,7 +54,6 @@
   let previewCursors = $state<RemotePreviewCursor[]>([]);
   let collaborationRole = $state<'editor' | 'owner' | 'viewer'>('viewer');
   let mobilePanel = $state<'editor' | 'preview'>('editor');
-  let editorOpen = $state(true);
   let width = $state(0);
   let exportOpen = $state(false);
   let exportSvgElement = $state<SVGSVGElement | null>(null);
@@ -86,7 +84,7 @@
 
   const selectSource = (range: SourceRange): void => {
     if (!editable) return;
-    editorOpen = true;
+    editorPanelOpen.value = true;
     mobilePanel = 'editor';
     updateCodeStore({ editorMode: 'code' });
     selectionRequest = { ...range, id: ++selectionId };
@@ -216,6 +214,10 @@
   <meta name="referrer" content="no-referrer" />
 </svelte:head>
 
+{#snippet codeToggle()}
+  <CodeToggle type={validatedState.current.diagramType} />
+{/snippet}
+
 <div class="flex h-dvh min-h-0 flex-col bg-background text-foreground" bind:clientWidth={width}>
   <header
     class="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b bg-background px-4 py-2 md:px-5">
@@ -304,14 +306,14 @@
   {:else if editable}
     <main
       class="grid min-h-0 flex-1"
-      style:grid-template-columns={!isMobile && editorOpen
+      style:grid-template-columns={!isMobile && editorPanelOpen.value
         ? 'minmax(20rem,0.8fr) minmax(0,1.2fr)'
         : 'minmax(0,1fr)'}>
       <section
         data-testid="product-editor"
         class={[
           'min-h-0 flex-col border-r bg-background',
-          (isMobile ? mobilePanel === 'editor' : editorOpen) ? 'flex' : 'hidden'
+          (isMobile ? mobilePanel === 'editor' : editorPanelOpen.value) ? 'flex' : 'hidden'
         ]}
         aria-label="Diagram editor">
         <div class="flex h-11 shrink-0 items-center gap-1 border-b bg-muted px-3">
@@ -374,7 +376,11 @@
           {panZoomState}
           shouldShowGrid={validatedState.current.grid}
           {editable}
+          controls
+          onFullScreen={enterFullscreen}
+          onLayoutChange={updateCollaborativeLayout}
           onVisualLayoutChange={updateVisualLayout}
+          toolbarStart={isMobile ? undefined : codeToggle}
           visualLayout={validatedState.current.visualLayout} />
         {#if controller}
           <PreviewCursors
@@ -383,36 +389,15 @@
             cursors={previewCursors}
             revision={previewRevision} />
         {/if}
-        <div class="absolute top-3 right-3 flex items-center gap-2" data-testid="preview-toolbar">
-          <LayoutToolbar
-            compact
-            code={validatedState.current.code}
-            config={validatedState.current.mermaid}
-            diagramType={validatedState.current.diagramType}
-            disabled={!editable}
-            onChange={updateCollaborativeLayout} />
-          <PanZoomToolbar {panZoomState} compact />
-          <Button
-            class="size-10 border bg-background text-foreground shadow-sm hover:bg-accent"
-            variant="ghost"
-            size="icon"
-            title="Full screen"
-            aria-label="Full screen"
-            onclick={enterFullscreen}><FullscreenIcon /></Button>
-        </div>
-        {#if !isMobile}<Button
-            class="absolute top-3 left-3 h-10 border bg-background"
-            variant="ghost"
-            size="sm"
-            aria-expanded={editorOpen}
-            onclick={() => (editorOpen = !editorOpen)}
-            ><CodeIcon />{editorOpen ? 'Hide code' : 'Edit code'}</Button
-          >{/if}
       </section>
     </main>
   {:else}
     <main bind:this={previewElement} class="relative min-h-0 flex-1" aria-label="Diagram preview">
-      <View {panZoomState} shouldShowGrid={validatedState.current.grid} />
+      <View
+        {panZoomState}
+        controls
+        onFullScreen={enterFullscreen}
+        shouldShowGrid={validatedState.current.grid} />
       {#if controller}
         <PreviewCursors
           container={previewElement}
@@ -420,16 +405,6 @@
           cursors={previewCursors}
           revision={previewRevision} />
       {/if}
-      <div class="absolute top-3 right-3 flex items-center gap-2" data-testid="preview-toolbar">
-        <PanZoomToolbar {panZoomState} compact />
-        <Button
-          class="size-10 border bg-background text-foreground shadow-sm hover:bg-accent"
-          variant="ghost"
-          size="icon"
-          title="Full screen"
-          aria-label="Full screen"
-          onclick={enterFullscreen}><FullscreenIcon /></Button>
-      </div>
     </main>
   {/if}
 </div>
@@ -440,4 +415,5 @@
   getSvgElement={() => previewElement?.querySelector('#container svg') ?? null}
   bind:open={exportOpen}
   svgElement={exportSvgElement}
-  title={diagram?.title ?? 'Shared diagram'} />
+  title={diagram?.title ?? 'Shared diagram'}
+  visualLayout={validatedState.current.visualLayout} />

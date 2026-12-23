@@ -13,29 +13,33 @@ import {
   mark,
   quoteLabel,
   removeLines,
+  removeOrReplaceLines,
   scanLines,
   uniqueId,
   unquoteLabel,
   type ScannedLine
 } from './common';
-import { EditError } from './textEdits';
+import { isBracketShape, shapeById, shapeByName, SHAPES, UNLABELLED_SHAPES } from './shapes';
+import {
+  isDirection,
+  readStyle,
+  renumberLinkStyles,
+  setStyle,
+  styleActions,
+  type Direction
+} from './styles';
+import { applyEdits, diffRange, EditError } from './textEdits';
 import type {
   DiagramAdapter,
+  DirectionControl,
+  EditAction,
   EditResult,
   ElementDescription,
   ElementRef,
   PaletteItem,
+  StylePatch,
   TextEdit
 } from './types';
-
-interface ShapeDef {
-  /** Names of the shape in the `@{ shape: ... }` form. */
-  at: string[];
-  close: string;
-  id: string;
-  label: string;
-  open: string;
-}
 
 interface LinkStyle {
   arrow: string;
@@ -173,8 +177,20 @@ interface Edge {
   toRef: NodeRef;
 }
 
+/** A `subgraph ... end` block. */
+export interface FlowGroup {
+  endLine: number;
+  id: string;
+  /** Nodes that belong to this group itself, not to a group inside it. */
+  nodes: string[];
+  parent: string | null;
+  startLine: number;
+  title: string;
+}
+
 export interface FlowchartModel {
   edges: Edge[];
+  groups: Map<string, FlowGroup>;
   headerIndex: number;
   kind: 'flowchart';
   lineStatements: Map<number, Statement[]>;
@@ -186,9 +202,25 @@ export interface FlowchartModel {
   unparsed: number[];
 }
 
+export type LineKind = 'dotted' | 'solid' | 'thick';
+export type ArrowKind =
+  'arrow' | 'arrow-both' | 'circle' | 'circle-both' | 'cross' | 'cross-both' | 'none';
+
 export type FlowchartOp =
-  | { label?: string; shape?: string; type: 'addNode' }
-  | { from: string; label?: string; type: 'addConnectedNode' }
+  | { group?: string; label?: string; shape?: string; type: 'addNode' }
+  | { from: string; label?: string; shape?: string; type: 'addConnectedNode' }
+  | { ids: string[]; type: 'deleteNodes' }
+  | { ids: string[]; patch: StylePatch; type: 'setNodeStyle' }
+  | { ids: string[]; type: 'groupNodes' }
+  | { type: 'addGroup' }
+  | { id: string; title: string; type: 'setGroupTitle' }
+  | { id: string; type: 'ungroup' }
+  | { id: string; type: 'deleteGroup' }
+  | { group: string | null; ids: string[]; type: 'moveToGroup' }
+  | { direction: string; type: 'setDirection' }
+  | { index: number; patch: StylePatch; type: 'setEdgeColor' }
+  | { arrow?: ArrowKind; index: number; line?: LineKind; type: 'setEdgeLook' }
+  | { index: number; type: 'reverseEdge' }
   | { id: string; type: 'duplicateNode' }
   | { id: string; label: string; type: 'setNodeLabel' }
   | { id: string; shape: string; type: 'setNodeShape' }
@@ -198,92 +230,8 @@ export type FlowchartOp =
   | { index: number; style: string; type: 'setEdgeStyle' }
   | { index: number; type: 'deleteEdge' };
 
-export const SHAPES: ShapeDef[] = [
-  {
-    at: ['rect', 'rectangle', 'process', 'proc'],
-    close: ']',
-    id: 'rect',
-    label: 'Rectangle',
-    open: '['
-  },
-  { at: ['rounded', 'event'], close: ')', id: 'rounded', label: 'Rounded', open: '(' },
-  { at: ['stadium', 'pill', 'terminal'], close: '])', id: 'stadium', label: 'Stadium', open: '([' },
-  {
-    at: ['subproc', 'subprocess', 'subroutine', 'fr-rect', 'framed-rectangle'],
-    close: ']]',
-    id: 'subroutine',
-    label: 'Subprocess',
-    open: '[['
-  },
-  {
-    at: ['cyl', 'cylinder', 'database', 'db'],
-    close: ')]',
-    id: 'cylinder',
-    label: 'Database',
-    open: '[('
-  },
-  { at: ['circle', 'circ'], close: '))', id: 'circle', label: 'Circle', open: '((' },
-  {
-    at: ['diam', 'diamond', 'decision', 'question'],
-    close: '}',
-    id: 'diamond',
-    label: 'Decision',
-    open: '{'
-  },
-  { at: ['hex', 'hexagon', 'prepare'], close: '}}', id: 'hexagon', label: 'Hexagon', open: '{{' },
-  {
-    at: ['lean-r', 'lean-right', 'in-out'],
-    close: '/]',
-    id: 'parallelogram',
-    label: 'Input / output',
-    open: '[/'
-  },
-  {
-    at: ['lean-l', 'lean-left', 'out-in'],
-    close: '\\]',
-    id: 'parallelogram-alt',
-    label: 'Output / input',
-    open: '[\\'
-  },
-  {
-    at: ['trap-b', 'trapezoid', 'trapezoid-bottom', 'priority'],
-    close: '\\]',
-    id: 'trapezoid',
-    label: 'Trapezoid',
-    open: '[/'
-  },
-  {
-    at: ['trap-t', 'inv-trapezoid', 'trapezoid-top', 'manual'],
-    close: '/]',
-    id: 'trapezoid-alt',
-    label: 'Inverted trapezoid',
-    open: '[\\'
-  },
-  {
-    at: ['dbl-circ', 'double-circle'],
-    close: ')))',
-    id: 'double-circle',
-    label: 'Double circle',
-    open: '((('
-  },
-  { at: ['odd'], close: ']', id: 'flag', label: 'Flag', open: '>' }
-];
-
-const SHAPE_BY_ID = new Map(SHAPES.map((s) => [s.id, s]));
 const RECT_SHAPE = SHAPES[0];
 const SHAPES_LONGEST_FIRST = [...SHAPES].sort((a, b) => b.open.length - a.open.length);
-const SHAPE_MENU = [
-  'rect',
-  'rounded',
-  'stadium',
-  'diamond',
-  'circle',
-  'subroutine',
-  'cylinder',
-  'hexagon',
-  'parallelogram',
-  'double-circle'
-];
 
 export const LINK_STYLES: LinkStyle[] = [
   { id: 'arrow', label: 'Arrow', arrow: '-->' },
@@ -383,8 +331,7 @@ function parseAtBlock(source: string, at: number, to: number): AtBlock | null {
     const valueStart = bodyStart + shape.index + shape[0].length - shape[2].length;
     block.shapeStart = valueStart;
     block.shapeEnd = valueStart + shape[2].length;
-    const def = SHAPES.find((s) => s.at.includes(shape[2]));
-    block.shape = def ? def.id : shape[2];
+    block.shape = shapeByName(shape[2])?.id ?? shape[2];
   }
   const label = /(^|[,\s])label\s*:\s*("[^"]*"|[^,}\n]+)/.exec(body);
   if (label) {
@@ -404,18 +351,24 @@ function parseNodeRef(source: string, p: number, to: number): NodeRef | null {
   if (end > to) return null;
   const ref: NodeRef = { at: null, end, id: m[0], idEnd: end, shape: null, start: p };
 
-  if (source.startsWith('@{', end)) {
-    ref.at = parseAtBlock(source, end, to);
-    if (!ref.at) return null;
-    end = ref.at.end;
-  } else if (end < to && '[({>'.includes(source[end])) {
+  // `A[Label]:::class@{ shape: x }`: every part is optional.
+  if (end < to && '[({>'.includes(source[end])) {
     ref.shape = parseShape(source, end, to);
     if (!ref.shape) return null;
     end = ref.shape.end;
   }
-  CLASS_RE.lastIndex = end;
-  const cls = CLASS_RE.exec(source);
-  if (cls && end + cls[0].length <= to) end += cls[0].length;
+  const readClass = () => {
+    CLASS_RE.lastIndex = end;
+    const cls = CLASS_RE.exec(source);
+    if (cls && end + cls[0].length <= to) end += cls[0].length;
+  };
+  readClass();
+  if (source.startsWith('@{', end)) {
+    ref.at = parseAtBlock(source, end, to);
+    if (!ref.at) return null;
+    end = ref.at.end;
+    readClass();
+  }
   ref.end = end;
   return ref;
 }
@@ -517,11 +470,68 @@ function parseOther(line: ScannedLine, keyword: string): OtherStatement {
   return other;
 }
 
+/**
+ * Collects the subgraphs and which nodes belong to each. Mermaid closes inner blocks
+ * first and keeps a node in the first group that mentions it, so blocks are visited in
+ * the order they end.
+ */
+function readGroups(model: FlowchartModel): void {
+  const open: FlowGroup[] = [];
+  const taken = new Set<string>();
+  let closed = 0;
+  for (const other of model.others) {
+    const line = model.lines[other.lineIndex];
+    if (other.keyword === 'subgraph') {
+      const rest = line.content.slice('subgraph'.length).replace(/;$/, '').trim();
+      const titled = /^([^\s[]+)\s*\[([\s\S]*)\]$/.exec(rest);
+      open.push({
+        endLine: -1,
+        id: titled ? titled[1] : rest,
+        nodes: [],
+        parent: null,
+        startLine: other.lineIndex,
+        title: unquoteLabel(titled ? titled[2] : rest)
+      });
+    } else if (other.keyword === 'end') {
+      const group = open.pop();
+      if (!group) continue;
+      group.endLine = other.lineIndex;
+      const titleOnly = unquoteLabel(group.id);
+      // A title with spaces is not an id: Mermaid numbers those blocks itself.
+      group.id = !titleOnly || /\s/.test(titleOnly) ? `subGraph${closed}` : titleOnly;
+      closed += 1;
+      for (const statement of model.statements) {
+        if (statement.lineIndex < group.startLine || statement.lineIndex > group.endLine) continue;
+        for (const ref of statement.groups.flatMap((part) => part.refs)) {
+          if (taken.has(ref.id)) continue;
+          taken.add(ref.id);
+          group.nodes.push(ref.id);
+        }
+      }
+      model.groups.set(group.id, group);
+    }
+  }
+  for (const group of model.groups.values()) {
+    let parent: FlowGroup | undefined;
+    for (const candidate of model.groups.values()) {
+      if (candidate.startLine >= group.startLine || candidate.endLine <= group.endLine) continue;
+      if (!parent || candidate.startLine > parent.startLine) parent = candidate;
+    }
+    group.parent = parent?.id ?? null;
+    // Links may point at a group itself; those mentions are not nodes.
+    group.nodes = group.nodes.filter((id) => !model.groups.has(id));
+  }
+}
+
+const groupOf = (model: FlowchartModel, id: string): FlowGroup | undefined =>
+  [...model.groups.values()].find((group) => group.nodes.includes(id));
+
 export function parse(source: string): FlowchartModel {
   const lines = scanLines(source);
   const headerIndex = findHeaderIndex(lines);
   const model: FlowchartModel = {
     edges: [],
+    groups: new Map(),
     headerIndex,
     kind: 'flowchart',
     lineStatements: new Map(),
@@ -592,18 +602,20 @@ export function parse(source: string): FlowchartModel {
     model.lineStatements.set(line.index, statements);
   }
 
+  readGroups(model);
   for (const statement of model.statements) {
     for (const group of statement.groups) {
       for (const ref of group.refs) {
         const placed: PlacedRef = Object.assign(ref, { statement });
+        if (model.groups.has(ref.id)) continue;
         let node = model.nodes.get(ref.id);
         if (!node) {
           node = { hasShape: false, id: ref.id, label: ref.id, refs: [], shape: 'rect' };
           model.nodes.set(ref.id, node);
         }
         node.refs.push(placed);
-        const def = ref.shape || ref.at;
-        if (def) {
+        for (const def of [ref.shape, ref.at]) {
+          if (!def) continue;
           if (def.label !== null && def.label !== undefined) node.label = def.label;
           if (def.shape) {
             node.shape = def.shape;
@@ -644,12 +656,67 @@ function requireBody(model: FlowchartModel): void {
 function nodeIds(model: FlowchartModel): Set<string> {
   const ids = new Set(model.nodes.keys());
   for (const other of model.others) if (other.subgraphId) ids.add(other.subgraphId);
+  for (const id of model.groups.keys()) ids.add(id);
   return ids;
 }
 
+/** The part after a node id that gives it a shape and a label. */
 function wrapLabel(shapeId: string, label: string): string {
-  const shape = SHAPE_BY_ID.get(shapeId) || RECT_SHAPE;
-  return `${shape.open}${quoteLabel(label)}${shape.close}`;
+  const shape = shapeById(shapeId) ?? RECT_SHAPE;
+  if (isBracketShape(shape)) return `${shape.open}${quoteLabel(label)}${shape.close}`;
+  return atBlock(shape.at[0], label);
+}
+
+const atBlock = (name: string, label: string): string =>
+  `@{ shape: ${name}, label: ${quoteLabel(label)} }`;
+
+// ---------------------------------------------------------------------------
+// Links: `<-->`, `-.->`, `==o` ...
+// ---------------------------------------------------------------------------
+
+interface LinkLook {
+  arrow: ArrowKind;
+  /** Extra length makes Mermaid spread the two nodes over more ranks. */
+  length: number;
+  line: LineKind | 'invisible';
+}
+
+const ARROW_ENDS: Record<ArrowKind, [string, string]> = {
+  arrow: ['', '>'],
+  'arrow-both': ['<', '>'],
+  circle: ['', 'o'],
+  'circle-both': ['o', 'o'],
+  cross: ['', 'x'],
+  'cross-both': ['x', 'x'],
+  none: ['', '']
+};
+
+function linkLook(source: string, link: Link): LinkLook {
+  const inline = link.labelForm === 'inline';
+  const text = inline ? link.closer : source.slice(link.start, link.arrowEnd);
+  const start = inline ? link.head : (/^[<ox](?=[-=])/.exec(text)?.[0] ?? '');
+  const end = /[>ox]$/.exec(text)?.[0] ?? '';
+  const arrow =
+    (Object.entries(ARROW_ENDS) as [ArrowKind, [string, string]][]).find(
+      ([, ends]) => ends[0] === start && ends[1] === end
+    )?.[0] ?? (end === 'o' ? 'circle' : end === 'x' ? 'cross' : end ? 'arrow' : 'none');
+  if (text.includes('~')) return { arrow: 'none', length: 1, line: 'invisible' };
+  if (text.includes('.'))
+    return { arrow, length: (text.match(/\./g) ?? []).length, line: 'dotted' };
+  const dashes = (text.match(/[-=]/g) ?? []).length;
+  return {
+    arrow,
+    length: Math.max(1, dashes - (end ? 1 : 2)),
+    line: text.includes('=') ? 'thick' : 'solid'
+  };
+}
+
+function linkText({ arrow, length, line }: LinkLook): string {
+  const [start, end] = ARROW_ENDS[arrow];
+  if (line === 'invisible') return '~'.repeat(length + 2);
+  if (line === 'dotted') return `${start}-${'.'.repeat(length)}-${end}`;
+  const dash = line === 'thick' ? '=' : '-';
+  return `${start}${dash.repeat(length + 1)}${end || dash}`;
 }
 
 function plainEdgeLabel(label: string): string {
@@ -672,8 +739,9 @@ function lastDefinition(node: FlowNode, pick: (def: NodeDef) => boolean): Defini
 function lastDefinition(node: FlowNode, pick: (def: NodeDef) => boolean): Definition | null {
   for (let i = node.refs.length - 1; i >= 0; i -= 1) {
     const ref = node.refs[i];
-    if (ref.shape && pick(ref.shape)) return { ref, def: ref.shape, form: 'bracket' };
+    // `A[x]@{ ... }`: the block comes last, so it wins over the brackets.
     if (ref.at && pick(ref.at)) return { ref, def: ref.at, form: 'at' };
+    if (ref.shape && pick(ref.shape)) return { ref, def: ref.shape, form: 'bracket' };
   }
   return null;
 }
@@ -800,6 +868,190 @@ function linkArrowRange(link: Link): { end: number; start: number } {
   return { start: link.start, end: link.labelForm === 'inline' ? link.end : link.arrowEnd };
 }
 
+/**
+ * Links are numbered by position, so `linkStyle` statements have to follow their link
+ * when an edit removes, adds or moves links. `moved` maps a link to the text it is now
+ * known by when the edit rewrote it.
+ */
+function keepLinkStyles(
+  model: FlowchartModel,
+  text: string,
+  { dropped = new Set(), moved = new Map() }: { dropped?: Set<number>; moved?: Map<number, string> }
+): string {
+  if (!model.others.some((other) => other.keyword === 'linkStyle')) return text;
+  const next = parse(text);
+  const nameOf = (source: string, edge: Edge) =>
+    `${edge.from} ${edge.to} ${source.slice(edge.link.start, edge.link.end)}`;
+  const available = new Map<string, number[]>();
+  for (const edge of next.edges) {
+    const name = nameOf(text, edge);
+    available.set(name, [...(available.get(name) ?? []), edge.index]);
+  }
+  const positions = new Map<number, number>();
+  for (const edge of model.edges) {
+    if (dropped.has(edge.index)) continue;
+    const index = available.get(moved.get(edge.index) ?? nameOf(model.source, edge))?.shift();
+    if (index !== undefined) positions.set(edge.index, index);
+  }
+  const { removed, replacements } = renumberLinkStyles(next.lines, next.headerIndex, (index) =>
+    positions.get(index)
+  );
+  return applyEdits(text, removeOrReplaceLines(next.lines, removed, replacements));
+}
+
+const changeTo = (source: string, text: string): TextEdit[] =>
+  text === source ? [] : [diffRange(source, text)];
+
+/** Applies operations one after another and returns the overall change. */
+function sequence(source: string, ops: ((model: FlowchartModel) => TextEdit[])[]): TextEdit[] {
+  let text = source;
+  for (const op of ops) text = applyEdits(text, op(parse(text)));
+  return changeTo(source, text);
+}
+
+/** Indentation for statements inside a group. */
+const innerIndent = (model: FlowchartModel, group: FlowGroup): string => {
+  const first = model.lines
+    .slice(group.startLine + 1, group.endLine)
+    .find((line) => !line.blank && !line.comment);
+  return first?.indent ?? `${model.lines[group.startLine].indent}    `;
+};
+
+/** Adds statements at the end of a group, or of the diagram. */
+function addStatements(
+  model: FlowchartModel,
+  group: FlowGroup | undefined,
+  statements: string[]
+): TextEdit[] {
+  if (!group) return [appendStatements(model.lines, model.headerIndex, statements)];
+  const at = model.lines[group.endLine].start;
+  const indent = innerIndent(model, group);
+  const text = statements.map((statement) => `${indent}${statement}\n`).join('');
+  const added = applyEdits(model.source, [{ end: at, start: at, text }]);
+  return changeTo(model.source, keepLinkStyles(model, added, {}));
+}
+
+/** Removes nodes with their links and any style, class or click statement about them. */
+function deleteNodes(model: FlowchartModel, ids: string[]): TextEdit[] {
+  const { lines } = model;
+  const dropNodes = new Set(ids);
+  const lineIndexes = [
+    ...new Set(
+      ids.flatMap((id) => model.nodes.get(id)?.refs.map((ref) => ref.statement.lineIndex) ?? [])
+    )
+  ];
+  const { edits, removed } = rewriteLines(model, lineIndexes, dropNodes, new Set());
+  for (const other of model.others) {
+    if (!other.targets.some((id) => dropNodes.has(id))) continue;
+    const targets = other.targets.filter((id) => !dropNodes.has(id));
+    if (other.keyword === 'class' && targets.length > 0) {
+      const line = lines[other.lineIndex];
+      edits.push({
+        end: line.end,
+        start: line.contentStart,
+        text: `class ${targets.join(',')} ${other.className}`
+      });
+    } else if (other.keyword !== 'linkStyle') removed.push(other.lineIndex);
+  }
+  const text = applyEdits(model.source, edits.concat(removeLines(lines, removed)));
+  const dropped = new Set(
+    model.edges
+      .filter((edge) => dropNodes.has(edge.from) || dropNodes.has(edge.to))
+      .map((edge) => edge.index)
+  );
+  return changeTo(model.source, keepLinkStyles(model, text, { dropped }));
+}
+
+/**
+ * Moves one node into a group (`null`: out of every group). A node belongs to the first
+ * group that mentions it, so statements about it have to leave the groups it is leaving;
+ * the other nodes of those statements stay behind by name.
+ */
+function moveNode(model: FlowchartModel, id: string, target: string | null): TextEdit[] {
+  const { lines, source } = model;
+  const destination = target === null ? undefined : model.groups.get(target);
+  if (target !== null && !destination) throw new EditError('This group no longer exists.');
+  if (groupOf(model, id)?.id === destination?.id) return [];
+
+  // Groups that contain the destination may keep mentioning the node.
+  const allowed = new Set<string>();
+  for (let group = destination; group; group = model.groups.get(group.parent ?? ''))
+    allowed.add(group.id);
+  const leaving = [...model.groups.values()].filter((group) => !allowed.has(group.id));
+
+  const evacuated = model.statements.filter(
+    (statement) =>
+      statement.groups.some((part) => part.refs.some((ref) => ref.id === id)) &&
+      leaving.some(
+        (group) => statement.lineIndex > group.startLine && statement.lineIndex < group.endLine
+      )
+  );
+  const lineIndexes = [...new Set(evacuated.map((statement) => statement.lineIndex))];
+  const replacements = new Map<number, string>();
+  const removed: number[] = [];
+  const insertions = new Map<number, string[]>();
+  for (const lineIndex of lineIndexes) {
+    const line = lines[lineIndex];
+    const inside = (group: FlowGroup) => lineIndex > group.startLine && lineIndex < group.endLine;
+    const outermost = leaving
+      .filter(inside)
+      .reduce((best, group) => (group.startLine < best.startLine ? group : best));
+    const current = leaving
+      .filter(inside)
+      .reduce((best, group) => (group.startLine > best.startLine ? group : best));
+    const others = [
+      ...new Set(
+        (model.lineStatements.get(lineIndex) ?? []).flatMap((statement) =>
+          statement.groups.flatMap((part) => part.refs.map((ref) => ref.id))
+        )
+      )
+    ].filter((other) => other !== id && current.nodes.includes(other));
+    // Members that nothing else in the group mentions would silently drop out of it.
+    const orphans = others.filter(
+      (other) =>
+        !model.nodes
+          .get(other)
+          ?.refs.some(
+            (ref) =>
+              !lineIndexes.includes(ref.statement.lineIndex) &&
+              ref.statement.lineIndex > current.startLine &&
+              ref.statement.lineIndex < current.endLine
+          )
+    );
+    if (orphans.length) replacements.set(lineIndex, orphans.join(`\n${line.indent}`));
+    else removed.push(lineIndex);
+    const mentionsMore = (model.lineStatements.get(lineIndex) ?? []).some(
+      (statement) =>
+        statement.links.length > 0 || statement.groups[0].refs.some((ref) => ref.end > ref.idEnd)
+    );
+    if (mentionsMore || others.length)
+      insertions.set(outermost.endLine, [
+        ...(insertions.get(outermost.endLine) ?? []),
+        line.content
+      ]);
+  }
+  const edits = removeOrReplaceLines(lines, removed, replacements);
+  for (const [lineIndex, statements] of insertions) {
+    const line = lines[lineIndex];
+    edits.push({
+      end: line.end,
+      start: line.end,
+      text: statements.map((statement) => `\n${line.indent}${statement}`).join('')
+    });
+  }
+  if (destination) {
+    const at = lines[destination.endLine].start;
+    edits.push({ end: at, start: at, text: `${innerIndent(model, destination)}${id}\n` });
+  } else if (
+    !insertions.size &&
+    !model.nodes.get(id)?.refs.some((ref) => !lineIndexes.includes(ref.statement.lineIndex))
+  ) {
+    // The only mention was the bare id inside the group.
+    edits.push(appendStatements(lines, model.headerIndex, [id]));
+  }
+  return changeTo(source, keepLinkStyles(model, applyEdits(source, edits), {}));
+}
+
 export function apply(source: string, model: FlowchartModel, op: FlowchartOp): EditResult {
   requireBody(model);
   const { lines, headerIndex } = model;
@@ -814,33 +1066,54 @@ export function apply(source: string, model: FlowchartModel, op: FlowchartOp): E
     if (!edge) throw new EditError('This link can only be edited in the code.');
     return edge;
   };
+  const getGroup = (id: string) => {
+    const group = model.groups.get(id);
+    if (!group) throw new EditError('This group can only be edited in the code.');
+    return group;
+  };
+  /** Nodes and groups can both be the end of a link. */
+  const requireEnd = (id: string) => {
+    if (!model.groups.has(id)) getNode(id);
+  };
 
   switch (op.type) {
     case 'addNode': {
       const id = uniqueId(nodeIds(model), 'n');
+      const statement = `${id}${wrapLabel(op.shape || 'rect', op.label || 'New node')}`;
       return {
-        edits: [append(`${id}${wrapLabel(op.shape || 'rect', op.label || 'New node')}`)],
+        edits: addStatements(model, op.group ? getGroup(op.group) : undefined, [statement]),
         select: { kind: 'node', id },
-        editText: true
+        editText: !UNLABELLED_SHAPES.has(op.shape ?? '')
       };
     }
 
     case 'addConnectedNode': {
-      getNode(op.from);
+      requireEnd(op.from);
       const id = uniqueId(nodeIds(model), 'n');
       return {
-        edits: [append(`${op.from} --> ${id}${wrapLabel('rect', op.label || 'New node')}`)],
+        edits: addStatements(model, groupOf(model, op.from), [
+          `${op.from} --> ${id}${wrapLabel(op.shape || 'rect', op.label || 'New node')}`
+        ]),
         select: { kind: 'node', id },
-        editText: true
+        editText: !UNLABELLED_SHAPES.has(op.shape ?? '')
       };
     }
 
     case 'duplicateNode': {
       const node = getNode(op.id);
       const id = uniqueId(nodeIds(model), 'n');
-      const shape = SHAPE_BY_ID.has(node.shape) ? node.shape : 'rect';
+      const shape = shapeById(node.shape) ? node.shape : 'rect';
+      const style = readStyle(lines, headerIndex, op.id);
+      const added = addStatements(model, groupOf(model, op.id), [
+        `${id}${wrapLabel(shape, node.label)}`
+      ]);
       return {
-        edits: [append(`${id}${wrapLabel(shape, node.label)}`)],
+        edits: Object.keys(style).length
+          ? sequence(source, [
+              () => added,
+              (next) => setStyle(next.lines, next.headerIndex, [id], style)
+            ])
+          : added,
         select: { kind: 'node', id }
       };
     }
@@ -872,7 +1145,7 @@ export function apply(source: string, model: FlowchartModel, op: FlowchartOp): E
 
     case 'setNodeShape': {
       const node = getNode(op.id);
-      const shape = SHAPE_BY_ID.get(op.shape);
+      const shape = shapeById(op.shape);
       if (!shape) throw new EditError('Unknown shape.');
       const found = lastDefinition(node, (def): def is BracketDef | ShapedAtBlock => !!def.shape);
       if (found && found.form === 'at') {
@@ -881,12 +1154,24 @@ export function apply(source: string, model: FlowchartModel, op: FlowchartOp): E
         };
       }
       if (found) {
+        if (isBracketShape(shape))
+          return {
+            edits: [
+              {
+                start: found.def.start,
+                end: found.def.end,
+                text: wrapLabel(shape.id, found.def.label)
+              }
+            ]
+          };
+        // `@{ ... }` goes after a `:::class`, so it may not sit where the brackets were.
         return {
           edits: [
+            { start: found.def.start, end: found.def.end, text: '' },
             {
-              start: found.def.start,
-              end: found.def.end,
-              text: wrapLabel(shape.id, found.def.label)
+              start: found.ref.end,
+              end: found.ref.end,
+              text: atBlock(shape.at[0], found.def.label)
             }
           ]
         };
@@ -897,36 +1182,25 @@ export function apply(source: string, model: FlowchartModel, op: FlowchartOp): E
         const parts = [`shape: ${shape.at[0]}`, body].filter(Boolean).join(', ');
         return { edits: [{ start: ref.at.bodyStart, end: ref.at.bodyEnd, text: ` ${parts} ` }] };
       }
-      return {
-        edits: [{ start: ref.idEnd, end: ref.idEnd, text: wrapLabel(shape.id, node.label) }]
-      };
+      const at = isBracketShape(shape) ? ref.idEnd : ref.end;
+      return { edits: [{ start: at, end: at, text: wrapLabel(shape.id, node.label) }] };
     }
 
-    case 'deleteNode': {
-      const node = getNode(op.id);
-      const dropNodes = new Set([node.id]);
-      const lineIndexes = [...new Set(node.refs.map((ref) => ref.statement.lineIndex))];
-      const { edits, removed } = rewriteLines(model, lineIndexes, dropNodes, new Set());
-      for (const other of model.others) {
-        if (!other.targets.includes(node.id)) continue;
-        if (other.keyword === 'class' && other.targets.length > 1) {
-          const line = lines[other.lineIndex];
-          const targets = other.targets.filter((id) => id !== node.id).join(',');
-          edits.push({
-            start: line.contentStart,
-            end: line.end,
-            text: `class ${targets} ${other.className}`
-          });
-        } else {
-          removed.push(other.lineIndex);
-        }
-      }
-      return { edits: edits.concat(removeLines(lines, removed)), select: null };
+    case 'setNodeStyle': {
+      for (const id of op.ids) if (!model.groups.has(id)) getNode(id);
+      return { edits: setStyle(lines, headerIndex, op.ids, op.patch) };
+    }
+
+    case 'deleteNode':
+    case 'deleteNodes': {
+      const ids = op.type === 'deleteNode' ? [op.id] : op.ids;
+      for (const id of ids) getNode(id);
+      return { edits: deleteNodes(model, ids), select: null };
     }
 
     case 'addEdge': {
-      getNode(op.from);
-      getNode(op.to);
+      requireEnd(op.from);
+      requireEnd(op.to);
       return {
         edits: [append(`${op.from} --> ${op.to}`)],
         select: { kind: 'edge', id: String(model.edges.length) }
@@ -970,16 +1244,211 @@ export function apply(source: string, model: FlowchartModel, op: FlowchartOp): E
       return { edits: [{ ...range, text }] };
     }
 
+    case 'setEdgeLook': {
+      const { link } = getEdge(op.index);
+      const look = linkLook(source, link);
+      const { end, start } = linkArrowRange(link);
+      const line = op.line ?? look.line;
+      const text = linkText({ arrow: op.arrow ?? look.arrow, length: look.length, line });
+      const label = link.labelForm === 'inline' ? `|${plainEdgeLabel(link.label)}|` : '';
+      // `A---oB` would read as a circle arrow, so the ends need room around them.
+      const before = /\s/.test(source[start - 1] ?? ' ') ? '' : ' ';
+      const after = label || /[\s|]/.test(source[end] ?? ' ') ? '' : ' ';
+      return { edits: [{ end, start, text: `${before}${text}${label}${after}` }] };
+    }
+
+    case 'setEdgeColor': {
+      getEdge(op.index);
+      return { edits: setStyle(lines, headerIndex, [String(op.index)], op.patch, 'linkStyle') };
+    }
+
+    case 'reverseEdge': {
+      const edge = getEdge(op.index);
+      const { fromRef, link, statement, toRef } = edge;
+      const raw = (ref: NodeRef) => source.slice(ref.start, ref.end);
+      const name = source.slice(link.start, link.end);
+      const moved = new Map([[edge.index, `${edge.to} ${edge.from} ${name}`]]);
+      if (
+        statement.links.length === 1 &&
+        statement.groups.every((part) => part.refs.length === 1)
+      ) {
+        const text = applyEdits(source, [
+          { end: fromRef.end, start: fromRef.start, text: raw(toRef) },
+          { end: toRef.end, start: toRef.start, text: raw(fromRef) }
+        ]);
+        return { edits: changeTo(source, text), select: { kind: 'edge', id: String(edge.index) } };
+      }
+      const keys = new Set([edgeKey(statement, edge.linkIndex, fromRef, toRef)]);
+      const { edits, removed } = rewriteLines(model, [statement.lineIndex], new Set(), keys);
+      const without = applyEdits(source, edits.concat(removeLines(lines, removed)));
+      const rest = parse(without);
+      const text = applyEdits(without, [
+        appendStatements(rest.lines, rest.headerIndex, [`${edge.to} ${name} ${edge.from}`])
+      ]);
+      return {
+        edits: changeTo(source, keepLinkStyles(model, text, { moved })),
+        select: { kind: 'edge', id: String(model.edges.length - 1) }
+      };
+    }
+
     case 'deleteEdge': {
       const edge = getEdge(op.index);
       const keys = new Set([edgeKey(edge.statement, edge.linkIndex, edge.fromRef, edge.toRef)]);
       const { edits, removed } = rewriteLines(model, [edge.statement.lineIndex], new Set(), keys);
-      return { edits: edits.concat(removeLines(lines, removed)), select: null };
+      const text = applyEdits(source, edits.concat(removeLines(lines, removed)));
+      return {
+        edits: changeTo(source, keepLinkStyles(model, text, { dropped: new Set([edge.index]) })),
+        select: null
+      };
+    }
+
+    case 'addGroup': {
+      const id = uniqueId(nodeIds(model), 's');
+      const node = uniqueId(nodeIds(model), 'n');
+      return {
+        edits: [
+          append(
+            `subgraph ${id}["New group"]`,
+            `    ${node}${wrapLabel('rect', 'New node')}`,
+            'end'
+          )
+        ],
+        select: { kind: 'group', id },
+        editText: true
+      };
+    }
+
+    case 'groupNodes': {
+      for (const id of op.ids) getNode(id);
+      if (!op.ids.length) throw new EditError('Select the nodes to group first.');
+      const parents = new Set(op.ids.map((id) => groupOf(model, id)?.id));
+      if (parents.size > 1)
+        throw new EditError('Nodes from different groups cannot be grouped together.');
+      const id = uniqueId(nodeIds(model), 's');
+      const parent = groupOf(model, op.ids[0]);
+      return {
+        edits: addStatements(model, parent, [
+          `subgraph ${id}["New group"]`,
+          ...op.ids.map((node) => `    ${node}`),
+          'end'
+        ]),
+        select: { kind: 'group', id },
+        editText: true
+      };
+    }
+
+    case 'setGroupTitle': {
+      const group = getGroup(op.id);
+      const title = op.title.trim();
+      if (!title) throw new EditError('A group needs a title.');
+      const line = lines[group.startLine];
+      return {
+        edits: [
+          {
+            end: line.end,
+            start: line.contentStart,
+            text: `subgraph ${group.id}[${quoteLabel(title)}]`
+          }
+        ]
+      };
+    }
+
+    case 'ungroup': {
+      const group = getGroup(op.id);
+      const inner = lines
+        .slice(group.startLine + 1, group.endLine)
+        .filter((line) => /^direction\s/.test(line.content))
+        .filter((line) => innermostGroup(model, line.index)?.id === group.id)
+        .map((line) => line.index);
+      const mentions = model.others
+        .filter((other) => other.keyword === 'style' && other.targets.includes(group.id))
+        .map((other) => other.lineIndex);
+      if (model.edges.some((edge) => edge.from === group.id || edge.to === group.id))
+        throw new EditError('Remove the links attached to this group first.');
+      return {
+        edits: removeLines(lines, [group.startLine, group.endLine, ...inner, ...mentions]),
+        select: null
+      };
+    }
+
+    case 'deleteGroup': {
+      const group = getGroup(op.id);
+      const inside = [...model.groups.values()].filter(
+        (other) => other.startLine >= group.startLine && other.endLine <= group.endLine
+      );
+      const nodes = inside.flatMap((other) => other.nodes);
+      const names = new Set(inside.map((other) => other.id));
+      return {
+        edits: sequence(source, [
+          (next) => (nodes.length ? deleteNodes(next, nodes) : []),
+          // The nodes are gone; what is left of the blocks are their own lines.
+          (next) => {
+            const start = next.groups.get(group.id);
+            if (!start) return [];
+            const linked = next.edges.filter((edge) => names.has(edge.from) || names.has(edge.to));
+            const doomed = next.lines
+              .slice(start.startLine, start.endLine + 1)
+              .map((line) => line.index);
+            for (const other of next.others)
+              if (other.keyword === 'style' && names.has(other.targets[0]))
+                doomed.push(other.lineIndex);
+            const text = applyEdits(
+              next.source,
+              removeLines(next.lines, [
+                ...doomed,
+                ...linked.map((edge) => edge.statement.lineIndex)
+              ])
+            );
+            const dropped = new Set(linked.map((edge) => edge.index));
+            return changeTo(next.source, keepLinkStyles(next, text, { dropped }));
+          }
+        ]),
+        select: null
+      };
+    }
+
+    case 'moveToGroup': {
+      const ids = op.ids.filter((id) => model.nodes.has(id));
+      return {
+        edits: sequence(
+          source,
+          ids.map((id) => (next) => moveNode(next, id, op.group))
+        )
+      };
+    }
+
+    case 'setDirection': {
+      if (!isDirection(op.direction)) throw new EditError('Unknown direction.');
+      const header = lines[headerIndex];
+      const match = /^(flowchart(?:-elk)?|graph)(?:\s+(TB|TD|BT|LR|RL))?/i.exec(header.content);
+      if (!match) throw new EditError('This diagram has no direction to change.');
+      return {
+        edits: [
+          {
+            end: header.contentStart + match[0].length,
+            start: header.contentStart,
+            text: `${match[1]} ${op.direction}`
+          }
+        ],
+        resetLayout: true
+      };
     }
 
     default:
       throw new EditError('Unsupported operation.');
   }
+}
+
+function innermostGroup(model: FlowchartModel, lineIndex: number): FlowGroup | undefined {
+  let found: FlowGroup | undefined;
+  for (const group of model.groups.values())
+    if (
+      lineIndex > group.startLine &&
+      lineIndex < group.endLine &&
+      (!found || group.startLine > found.startLine)
+    )
+      found = group;
+  return found;
 }
 
 // ---------------------------------------------------------------------------
@@ -989,33 +1458,114 @@ export function apply(source: string, model: FlowchartModel, op: FlowchartOp): E
 export function palette(): PaletteItem<FlowchartOp>[] {
   return [
     {
-      id: 'node',
-      icon: 'rectangle',
-      label: 'Add node',
-      op: { type: 'addNode', shape: 'rect', label: 'New node' }
+      caption: 'Shape',
+      icon: 'shape',
+      id: 'shape',
+      label: 'Add shape',
+      picker: { kind: 'shapes', op: (shape) => newShape(shape) }
     },
     {
-      id: 'decision',
-      icon: 'diamond',
-      label: 'Add decision',
-      op: { type: 'addNode', shape: 'diamond', label: 'Decision' }
+      caption: 'Text',
+      icon: 'text',
+      id: 'text',
+      label: 'Add text',
+      op: { label: 'Text', shape: 'text', type: 'addNode' }
     },
     {
-      id: 'terminal',
-      icon: 'circle',
-      label: 'Add start / end',
-      op: { type: 'addNode', shape: 'stadium', label: 'Start' }
+      caption: 'Icon',
+      icon: 'emoji',
+      id: 'icon',
+      label: 'Add icon',
+      picker: {
+        kind: 'icons',
+        op: (icon, label) => ({ label: `${icon} ${label}`, shape: 'rounded', type: 'addNode' })
+      }
+    },
+    {
+      caption: 'Group',
+      icon: 'group',
+      id: 'group',
+      label: 'Add group',
+      op: { type: 'addGroup' }
     }
   ];
 }
 
-function linkStyleOf(model: FlowchartModel, link: Link): string {
-  const text = model.source.slice(link.start, link.end);
-  if (text.includes('==')) return 'thick';
-  if (text.includes('-.') || text.includes('.-')) return 'dotted';
-  if (/[>ox]\s*(\|[^|]*\|)?$/.test(model.source.slice(link.start, link.arrowEnd))) return 'arrow';
-  return 'open';
+const newShape = (shape: string): FlowchartOp => ({
+  label: shapeById(shape)?.id === 'rect' ? 'New node' : (shapeById(shape)?.label ?? 'New node'),
+  shape,
+  type: 'addNode'
+});
+
+export function direction(model: FlowchartModel): DirectionControl<FlowchartOp> | null {
+  const header = model.lines[model.headerIndex];
+  const match = /^(?:flowchart(?:-elk)?|graph)(?:\s+(TB|TD|BT|LR|RL))?/i.exec(
+    header?.content ?? ''
+  );
+  if (!match) return null;
+  const current = (match[1] ?? 'TB').toUpperCase();
+  return {
+    op: (value) => ({ direction: value, type: 'setDirection' }),
+    value: current === 'TD' ? 'TB' : (current as Direction)
+  };
 }
+
+const stylingFor = (model: FlowchartModel, ids: string[]): EditAction<FlowchartOp>[] =>
+  styleActions(model.lines, model.headerIndex, ids, (patch) => ({
+    ids,
+    patch,
+    type: 'setNodeStyle'
+  }));
+
+const ARROW_OPTIONS: { id: ArrowKind; label: string }[] = [
+  { id: 'arrow', label: 'Arrow' },
+  { id: 'arrow-both', label: 'Arrow, both ends' },
+  { id: 'none', label: 'No arrow' },
+  { id: 'circle', label: 'Circle' },
+  { id: 'circle-both', label: 'Circle, both ends' },
+  { id: 'cross', label: 'Cross' },
+  { id: 'cross-both', label: 'Cross, both ends' }
+];
+const LINE_OPTIONS: { id: LineKind; label: string }[] = [
+  { id: 'solid', label: 'Solid' },
+  { id: 'dotted', label: 'Dotted' },
+  { id: 'thick', label: 'Thick' }
+];
+
+export function describeMany(
+  ids: string[],
+  model: FlowchartModel
+): ElementDescription<FlowchartOp> | null {
+  const nodes = ids.filter((id) => model.nodes.has(id));
+  if (nodes.length < 2) return null;
+  return {
+    actions: [
+      ...stylingFor(model, nodes),
+      {
+        icon: 'group',
+        id: 'group',
+        label: 'Group nodes',
+        op: { ids: nodes, type: 'groupNodes' }
+      },
+      { icon: 'delete', id: 'delete', label: 'Delete', op: { ids: nodes, type: 'deleteNodes' } }
+    ],
+    title: `${nodes.length} nodes`
+  };
+}
+
+export function dropInGroup(
+  ids: string[],
+  group: string | null,
+  model: FlowchartModel
+): FlowchartOp | null {
+  const moving = ids.filter(
+    (id) => model.nodes.has(id) && (groupOf(model, id)?.id ?? null) !== group
+  );
+  return moving.length ? { group, ids: moving, type: 'moveToGroup' } : null;
+}
+
+export const insideGroup = (op: FlowchartOp, group: string): FlowchartOp =>
+  op.type === 'addNode' ? { ...op, group } : op;
 
 export function describe(
   ref: ElementRef,
@@ -1031,21 +1581,29 @@ export function describe(
           id: 'shape',
           icon: 'shape',
           label: 'Change shape',
-          menu: SHAPE_MENU.map((id) => ({
-            label: SHAPE_BY_ID.get(id)?.label ?? id,
-            active: node.shape === id,
-            op: { type: 'setNodeShape', id: node.id, shape: id }
-          }))
+          panel: {
+            kind: 'shapes',
+            op: (shape) => ({ type: 'setNodeShape', id: node.id, shape }),
+            title: 'Change shape',
+            value: node.shape
+          }
         },
+        ...stylingFor(model, [node.id]),
         {
           id: 'connect',
           icon: 'connect',
           label: 'Connect to another node',
           connect: {
-            kinds: ['node'],
+            kinds: ['node', 'group'],
             hint: 'Click the node to connect to',
             op: (target) => ({ type: 'addEdge', from: node.id, to: target.id })
           }
+        },
+        {
+          id: 'group',
+          icon: 'group',
+          label: 'Put in a new group',
+          op: { ids: [node.id], type: 'groupNodes' }
         },
         {
           id: 'duplicate',
@@ -1055,20 +1613,76 @@ export function describe(
         },
         { id: 'delete', icon: 'delete', label: 'Delete', op: { type: 'deleteNode', id: node.id } }
       ],
+      connectNew: { type: 'addConnectedNode', from: node.id },
       quickAdd: { label: 'Add connected node', op: { type: 'addConnectedNode', from: node.id } },
       range: { start: first.start, end: first.end },
-      text: {
-        value: node.label,
-        op: (value) => ({ type: 'setNodeLabel', id: node.id, label: value })
-      },
+      ...(UNLABELLED_SHAPES.has(node.shape)
+        ? {}
+        : {
+            text: {
+              value: node.label,
+              op: (value: string): FlowchartOp => ({
+                type: 'setNodeLabel',
+                id: node.id,
+                label: value
+              })
+            }
+          }),
       title: 'Node'
+    };
+  }
+
+  if (ref.kind === 'group') {
+    const group = model.groups.get(ref.id);
+    if (!group) return null;
+    const line = model.lines[group.startLine];
+    return {
+      actions: [
+        { id: 'rename', icon: 'text', label: 'Rename group', editText: true },
+        ...stylingFor(model, [group.id]),
+        {
+          id: 'add',
+          icon: 'add',
+          label: 'Add node to group',
+          op: { group: group.id, type: 'addNode' }
+        },
+        {
+          id: 'connect',
+          icon: 'connect',
+          label: 'Connect to another node',
+          connect: {
+            kinds: ['node', 'group'],
+            hint: 'Click the node to connect to',
+            op: (target) => ({ type: 'addEdge', from: group.id, to: target.id })
+          }
+        },
+        {
+          id: 'ungroup',
+          icon: 'ungroup',
+          label: 'Ungroup, keep the nodes',
+          op: { id: group.id, type: 'ungroup' }
+        },
+        {
+          id: 'delete',
+          icon: 'delete',
+          label: 'Delete group and nodes',
+          op: { id: group.id, type: 'deleteGroup' }
+        }
+      ],
+      range: { start: line.contentStart, end: line.end },
+      text: {
+        op: (title) => ({ id: group.id, title, type: 'setGroupTitle' }),
+        part: 'title',
+        value: group.title
+      },
+      title: 'Group'
     };
   }
 
   if (ref.kind === 'edge') {
     const edge = model.edges[Number(ref.id)];
     if (!edge) return null;
-    const current = linkStyleOf(model, edge.link);
+    const look = linkLook(model.source, edge.link);
     return {
       title: 'Link',
       text: {
@@ -1080,14 +1694,42 @@ export function describe(
       actions: [
         { id: 'label', icon: 'text', label: 'Edit label', editText: true },
         {
+          id: 'arrow',
+          icon: 'arrow',
+          label: 'Arrow type',
+          menu: ARROW_OPTIONS.map((option) => ({
+            label: option.label,
+            active: look.arrow === option.id,
+            op: { type: 'setEdgeLook', index: edge.index, arrow: option.id }
+          }))
+        },
+        {
           id: 'style',
           icon: 'line',
           label: 'Line style',
-          menu: LINK_STYLES.map((style) => ({
-            label: style.label,
-            active: current === style.id,
-            op: { type: 'setEdgeStyle', index: edge.index, style: style.id }
+          menu: LINE_OPTIONS.map((option) => ({
+            label: option.label,
+            active: look.line === option.id,
+            op: { type: 'setEdgeLook', index: edge.index, line: option.id }
           }))
+        },
+        {
+          id: 'color',
+          icon: 'fill',
+          label: 'Line color',
+          panel: {
+            kind: 'color',
+            op: (patch) => ({ type: 'setEdgeColor', index: edge.index, patch }),
+            property: 'stroke',
+            style: readStyle(model.lines, model.headerIndex, String(edge.index), 'linkStyle'),
+            title: 'Line color'
+          }
+        },
+        {
+          id: 'reverse',
+          icon: 'swap',
+          label: 'Reverse direction',
+          op: { type: 'reverseEdge', index: edge.index }
         },
         {
           id: 'delete',
@@ -1112,6 +1754,12 @@ export function bind(svg: SVGSVGElement, model: FlowchartModel): void {
     if (!el.id.startsWith(prefix)) return;
     const id = el.id.slice(prefix.length).replace(/-\d+$/, '');
     if (model.nodes.has(id)) mark(el, 'node', id);
+  });
+  svg.querySelectorAll('g.cluster').forEach((el) => {
+    const id = el.id.startsWith(`${svg.id}-`) ? el.id.slice(svg.id.length + 1) : el.id;
+    if (!model.groups.has(id)) return;
+    mark(el, 'group', id);
+    el.querySelector('.cluster-label')?.setAttribute('data-ve-part', 'title');
   });
 
   // Mermaid renders edges in source order; only trust that when every id agrees.
@@ -1141,6 +1789,10 @@ const adapter: DiagramAdapter<FlowchartModel, FlowchartOp> = {
   apply,
   bind,
   describe,
+  describeMany,
+  direction,
+  dropInGroup,
+  insideGroup,
   kind: 'flowchart',
   palette,
   parse

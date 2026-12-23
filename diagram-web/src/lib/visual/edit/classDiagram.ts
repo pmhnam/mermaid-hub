@@ -14,13 +14,16 @@ import {
   uniqueId,
   type ScannedLine
 } from './common';
+import { directionControl, setDirectionStatement, setStyle, styleActions } from './styles';
 import { EditError } from './textEdits';
 import type {
   DiagramAdapter,
+  DirectionControl,
   EditResult,
   ElementDescription,
   ElementRef,
   PaletteItem,
+  StylePatch,
   TextEdit
 } from './types';
 
@@ -82,6 +85,8 @@ export interface ClassInfo {
   labelEnd: number | null;
   labelStart: number | null;
   lineIndexes: Set<number>;
+  /** Lines that refer to the class without creating it, such as `style A ...`. */
+  mentions: Set<number>;
   members: ClassMember[];
   name: string;
   refs: ClassRef[];
@@ -111,6 +116,8 @@ export interface ClassModel {
 
 export type ClassOp =
   | { type: 'addClass' }
+  | { direction: string; type: 'setDirection' }
+  | { names: string[]; patch: StylePatch; type: 'setClassStyle' }
   | { name: string; newName: string; type: 'renameClass' }
   | { name: string; text?: string; type: 'addMember' }
   | { id: string; text: string; type: 'setMember' }
@@ -150,6 +157,7 @@ export function parse(source: string): ClassModel {
         labelStart: null,
         lineIndexes: new Set(),
         members: [],
+        mentions: new Set(),
         name,
         refs: []
       };
@@ -265,7 +273,9 @@ export function parse(source: string): ClassModel {
 
     m = TARGET_RE.exec(content);
     if (m && model.classes.has(bare(m[1]))) {
-      addRef(cls(m[1]), line.index, base + content.indexOf(m[1], m[0].length - m[1].length), m[1]);
+      const c = cls(m[1]);
+      addRef(c, line.index, base + content.indexOf(m[1], m[0].length - m[1].length), m[1]);
+      c.mentions.add(line.index);
     }
   }
 
@@ -286,6 +296,9 @@ function splitMemberId(id: string): { className: string; index: number } {
   return { className: String(id).slice(0, at), index: Number(String(id).slice(at + 1)) };
 }
 
+const creatingLines = (c: ClassInfo): number[] =>
+  [...c.lineIndexes].filter((lineIndex) => !c.mentions.has(lineIndex));
+
 /** Replacement lines that keep implicitly declared classes alive when `removed` lines go away. */
 function removalFor(
   model: ClassModel,
@@ -295,7 +308,7 @@ function removalFor(
   const replacements = new Map<number, string>();
   for (const other of model.classes.values()) {
     if (other === deleted || other.decls.length > 0) continue;
-    const mine = [...other.lineIndexes];
+    const mine = creatingLines(other);
     if (mine.length === 0 || !mine.every((lineIndex) => removed.has(lineIndex))) continue;
     const lineIndex = Math.min(...mine);
     const existing = replacements.get(lineIndex);
@@ -352,6 +365,7 @@ export function apply(source: string, model: ClassModel, op: ClassOp): EditResul
       if (model.classes.has(next)) throw new EditError(`"${next}" already exists.`);
       return {
         edits: c.refs.map((ref) => ({ start: ref.start, end: ref.end, text: next })),
+        rename: { from: c.name, to: next },
         select: { kind: 'class', id: next }
       };
     }
@@ -408,7 +422,7 @@ export function apply(source: string, model: ClassModel, op: ClassOp): EditResul
       const { c, member } = getMember(op.id);
       const removed = new Set([member.lineIndex]);
       const replacements = new Map<number, string>();
-      if (c.decls.length === 0 && [...c.lineIndexes].every((lineIndex) => removed.has(lineIndex))) {
+      if (c.decls.length === 0 && creatingLines(c).every((lineIndex) => removed.has(lineIndex))) {
         replacements.set(member.lineIndex, `class ${c.name}`);
       }
       return {
@@ -467,13 +481,29 @@ export function apply(source: string, model: ClassModel, op: ClassOp): EditResul
       };
     }
 
+    case 'setClassStyle': {
+      for (const name of op.names) getClass(name);
+      return { edits: setStyle(lines, headerIndex, op.names, op.patch) };
+    }
+
+    case 'setDirection':
+      return { edits: setDirectionStatement(lines, headerIndex, op.direction), resetLayout: true };
+
     default:
       throw new EditError('Unsupported operation.');
   }
 }
 
 export function palette(): PaletteItem<ClassOp>[] {
-  return [{ id: 'class', icon: 'rectangle', label: 'Add class', op: { type: 'addClass' } }];
+  return [
+    {
+      caption: 'Class',
+      icon: 'table',
+      id: 'class',
+      label: 'Add class',
+      op: { type: 'addClass' }
+    }
+  ];
 }
 
 export function describe(ref: ElementRef, model: ClassModel): ElementDescription<ClassOp> | null {
@@ -505,6 +535,11 @@ export function describe(ref: ElementRef, model: ClassModel): ElementDescription
             op: (target) => ({ type: 'addRelation', a: c.name, b: target.id })
           }
         },
+        ...styleActions<ClassOp>(model.lines, model.headerIndex, [c.name], (patch) => ({
+          names: [c.name],
+          patch,
+          type: 'setClassStyle'
+        })),
         {
           id: 'delete',
           icon: 'delete',
@@ -589,6 +624,25 @@ export function describe(ref: ElementRef, model: ClassModel): ElementDescription
   return null;
 }
 
+export function describeMany(ids: string[], model: ClassModel): ElementDescription<ClassOp> | null {
+  const names = ids.filter((id) => model.classes.has(id));
+  if (names.length < 2) return null;
+  return {
+    actions: styleActions<ClassOp>(model.lines, model.headerIndex, names, (patch) => ({
+      names,
+      patch,
+      type: 'setClassStyle'
+    })),
+    title: `${names.length} classes`
+  };
+}
+
+export const direction = (model: ClassModel): DirectionControl<ClassOp> | null =>
+  directionControl(model.lines, model.headerIndex, (value) => ({
+    direction: value,
+    type: 'setDirection'
+  }));
+
 export function bind(svg: SVGSVGElement, model: ClassModel): void {
   const prefix = `${svg.id}-classId-`;
   svg.querySelectorAll('g.node').forEach((el) => {
@@ -633,6 +687,8 @@ const adapter: DiagramAdapter<ClassModel, ClassOp> = {
   apply,
   bind,
   describe,
+  describeMany,
+  direction,
   kind: 'class',
   palette,
   parse

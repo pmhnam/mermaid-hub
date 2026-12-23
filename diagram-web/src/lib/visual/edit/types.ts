@@ -20,6 +20,9 @@ export interface ElementRef {
   kind: string;
 }
 
+/** `null` removes the property. */
+export type StylePatch = Record<string, string | null>;
+
 export interface EditOp {
   type: string;
 }
@@ -30,6 +33,8 @@ export interface EditResult {
   editText?: boolean;
   /** A node key changed: saved positions of `from` must follow to `to`. */
   rename?: { from: string; to: string };
+  /** The arrangement changed as a whole, so positions set by hand no longer apply. */
+  resetLayout?: boolean;
   /** Element to select once the diagram is redrawn; `null` clears the selection. */
   select?: ElementRef | null;
 }
@@ -37,12 +42,18 @@ export interface EditResult {
 /** Names the layer maps to icon components; adapters stay free of UI imports. */
 export type EditIcon =
   | 'add'
+  | 'arrow'
+  | 'border'
+  | 'brush'
   | 'circle'
   | 'connect'
   | 'copy'
   | 'delete'
   | 'diamond'
+  | 'emoji'
+  | 'fill'
   | 'function'
+  | 'group'
   | 'key'
   | 'line'
   | 'note'
@@ -54,7 +65,9 @@ export type EditIcon =
   | 'stop'
   | 'swap'
   | 'table'
-  | 'text';
+  | 'text'
+  | 'textColor'
+  | 'ungroup';
 
 export interface MenuOption<O extends EditOp = EditOp> {
   active?: boolean;
@@ -69,9 +82,22 @@ export interface ConnectMode<O extends EditOp = EditOp> {
   op(target: ElementRef): O;
 }
 
+/** A popover of the floating toolbar that is richer than a list of options. */
+export type EditPanel<O extends EditOp = EditOp> =
+  | {
+      kind: 'border' | 'color' | 'presets';
+      op(patch: StylePatch): O;
+      /** Property a colour panel changes. */
+      property?: 'color' | 'fill' | 'stroke';
+      /** Style in effect, used to mark the current choice. */
+      style: Record<string, string>;
+      title: string;
+    }
+  | { kind: 'shapes'; op(shape: string): O; title: string; value: string };
+
 /**
- * A button of the floating toolbar. Exactly one of op / menu / connect / editText /
- * editPart is set.
+ * A button of the floating toolbar. Exactly one of op / menu / panel / connect /
+ * editText / editPart is set.
  */
 export interface EditAction<O extends EditOp = EditOp> {
   active?: boolean;
@@ -86,6 +112,7 @@ export interface EditAction<O extends EditOp = EditOp> {
   label: string;
   menu?: MenuOption<O>[];
   op?: O;
+  panel?: EditPanel<O>;
   /** Short caption shown instead of an icon (for example `PK`). */
   text?: string;
 }
@@ -103,6 +130,8 @@ export interface ElementDescription<O extends EditOp = EditOp> {
   actions: EditAction<O>[];
   /** Hang the toolbar on this container instead of the element itself. */
   anchor?: ElementRef;
+  /** Creates an element connected to this one; used when a connection is dropped on empty canvas. */
+  connectNew?: O;
   quickAdd?: { label: string; op: O };
   /** Where the element lives in the code ("Show in code"). */
   range?: { end: number; start: number };
@@ -111,10 +140,22 @@ export interface ElementDescription<O extends EditOp = EditOp> {
 }
 
 export interface PaletteItem<O extends EditOp = EditOp> {
+  /** Short caption under the icon. */
+  caption?: string;
   icon: EditIcon;
   id: string;
   label: string;
-  op: O;
+  /** Pressing the button adds this element. */
+  op?: O;
+  /** Opens a picker instead of adding one fixed element. */
+  picker?:
+    | { kind: 'icons'; op(icon: string, label: string): O }
+    | { kind: 'shapes'; op(shape: string): O };
+}
+
+export interface DirectionControl<O extends EditOp = EditOp> {
+  op(direction: 'BT' | 'LR' | 'RL' | 'TB'): O;
+  value: 'BT' | 'LR' | 'RL' | 'TB';
 }
 
 export interface DiagramAdapter<M = unknown, O extends EditOp = EditOp> {
@@ -123,6 +164,14 @@ export interface DiagramAdapter<M = unknown, O extends EditOp = EditOp> {
   /** Tags the rendered SVG so clicks can be traced back to model elements. */
   bind(svg: SVGSVGElement, model: M): void;
   describe(ref: ElementRef, model: M, part?: string | null): ElementDescription<O> | null;
+  /** What can be done with several nodes at once. */
+  describeMany?(ids: string[], model: M): ElementDescription<O> | null;
+  /** Direction the diagram flows in, when it can be changed. */
+  direction?(model: M): DirectionControl<O> | null;
+  /** Nodes were dragged and released over the group `group` (`null`: over none). */
+  dropInGroup?(ids: string[], group: string | null, model: M): O | null;
+  /** The same insertion, but inside a group; the element was dropped on that group. */
+  insideGroup?(op: O, group: string): O;
   kind: string;
   palette(model: M): PaletteItem<O>[];
   parse(source: string): M;

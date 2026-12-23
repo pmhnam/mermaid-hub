@@ -13,14 +13,24 @@
   import type { MermaidConfig } from 'mermaid';
   import { mode } from 'mode-watcher';
   import { onMount, untrack, type Snippet } from 'svelte';
-  import { setupVisualDragging } from '$/visual/drag';
-  import { layoutEngineFromDocument, type VisualLayout } from '$/visual/layout';
+  import { applyVisualLayout, setupVisualDragging } from '$/visual/drag';
+  import {
+    emptyVisualLayout,
+    isVisualLayoutSupported,
+    layoutEngineFromDocument,
+    type LayoutEngine,
+    type VisualLayout
+  } from '$/visual/layout';
+  import CanvasOverlay from './canvas/CanvasOverlay.svelte';
+  import SelectionBar from './canvas/SelectionBar.svelte';
+  import ViewControls from './canvas/ViewControls.svelte';
+  import ViewPills from './canvas/ViewPills.svelte';
   import CanvasTools from './CanvasTools.svelte';
+  import LayoutToolbar from './LayoutToolbar.svelte';
   import VisualEditLayer from './VisualEditLayer.svelte';
   import { adapterFor } from '$/visual/edit';
   import { CanvasModel, type CanvasDocument } from '$/visual/canvasModel.svelte';
-  import { previewErEdges } from '$/visual/erEdges';
-  import { drawArrangeGroups } from '$/visual/arrangeGroups';
+  import { holdView } from '$/visual/holdView';
 
   let {
     onSourceSelect,
@@ -31,18 +41,27 @@
     onVisualLayoutChange,
     onDocumentChange,
     onComment,
-    toolbarStart,
-    toolbarEnd
+    onFullScreen,
+    onLayoutChange,
+    controls = false,
+    fullScreenHref,
+    toolbarStart
   }: {
+    /** Show the toolbars for moving around the canvas. */
+    controls?: boolean;
     editable?: boolean;
+    fullScreenHref?: string;
     onSourceSelect?: (range: SourceRange) => void;
     onVisualLayoutChange?: (layout: VisualLayout) => void;
     onDocumentChange?: (before: CanvasDocument, after: CanvasDocument) => boolean;
     onComment?: (target?: string) => void;
+    onFullScreen?: () => void;
+    /** Used while the canvas itself cannot be edited (hand-drawn mode). */
+    onLayoutChange?: (engine: LayoutEngine) => void;
     panZoomState?: PanZoomState;
     shouldShowGrid?: boolean;
+    /** First thing in the top left corner of the canvas. */
     toolbarStart?: Snippet;
-    toolbarEnd?: Snippet;
     visualLayout?: VisualLayout;
   } = $props();
   let code = '';
@@ -59,7 +78,6 @@
   let manualUpdate = true;
   let renderedDiagramType = '';
   let visualLayoutKey = '';
-  let renderedLayout: VisualLayout | undefined;
   let renderedAppearance: 'light' | 'dark' | undefined;
   let removeVisualDragging: (() => void) | undefined;
   let waitForFontAwesomeToLoad: FontAwesome['waitForFontAwesomeToLoad'] | undefined = $state();
@@ -84,11 +102,29 @@
     source: (range) => onSourceSelect?.(range)
   });
   $effect(() => {
-    void editable;
+    // A drawing of two or three shapes blown up to fill the canvas is awkward to build on.
+    panZoomState.maxFitPercent = editable ? 150 : 400;
+    panZoomState.fitMargin = editable ? 176 : 96;
     untrack(() => canvas.syncSelection());
   });
   // Diagram types with an adapter can be edited on the canvas itself.
   const canEditOnCanvas = $derived(editable && !rough && Boolean(adapterFor(canvas.type)));
+
+  const showsTools = $derived(
+    !rough && hasRenderedDiagram && (canvas.graph.nodes.length > 0 || canEditOnCanvas)
+  );
+  const movable = $derived(isVisualLayoutSupported(canvas.type));
+  const hint = $derived(
+    canEditOnCanvas
+      ? movable
+        ? 'Double-click to edit text or add a shape · Drag to move · Hold Space to pan'
+        : 'Click something to edit it · Double-click to edit text · Hold Space to pan'
+      : editable
+        ? movable
+          ? 'Drag to move · Hold Space to pan · Double-click to open source'
+          : 'Change this kind of diagram in the code · Double-click to open source'
+        : 'Scroll to zoom · Hold Space to pan · Double-click to open source'
+  );
 
   // Set up panZoom state observer to update the store when pan/zoom changes
   const setupPanZoomObserver = () => {
@@ -135,28 +171,24 @@
           return;
         }
 
-        // Bending an edge only changes its path. Keep the SVG, camera, focus and
-        // editor intact instead of running Mermaid's automatic layout again.
+        // Moving nodes or bending an edge only changes positions. Keep the SVG, camera,
+        // focus and editor intact instead of running Mermaid's automatic layout again.
         if (
-          renderedDiagramType.startsWith('er') &&
-          canvas.svg &&
-          currentVisualLayout &&
+          canvas.svg?.isConnected &&
           code === state.code &&
           config === state.mermaid &&
           rough === state.rough &&
           panZoom === state.panZoom &&
-          renderedAppearance === appearance &&
-          currentVisualLayout.engine === layoutEngineFromDocument(code, config) &&
-          JSON.stringify(currentVisualLayout.offsets) ===
-            JSON.stringify(renderedLayout?.offsets ?? {})
+          renderedAppearance === appearance
         ) {
-          previewErEdges(canvas.svg, currentVisualLayout);
-          drawArrangeGroups(canvas.svg, currentVisualLayout);
-          canvas.layout = currentVisualLayout;
-          canvas.syncSelection();
-          renderedLayout = currentVisualLayout;
-          visualLayoutKey = JSON.stringify(currentVisualLayout);
-          return;
+          const next =
+            currentVisualLayout ?? emptyVisualLayout(layoutEngineFromDocument(code, config));
+          if (applyVisualLayout(canvas.svg, next)) {
+            canvas.layout = next;
+            canvas.syncSelection();
+            visualLayoutKey = JSON.stringify(currentVisualLayout ?? null);
+            return;
+          }
         }
 
         if (renderedAppearance === appearance && !shouldRefreshView()) {
@@ -170,6 +202,12 @@
           renderedAppearance !== appearance && code === nextCode && config === nextConfig
             ? panZoomState.snapshot()
             : undefined;
+
+        const restoreView =
+          canvas.keep && !appearanceViewport
+            ? holdView(panZoomState, canvas, canvas.keep)
+            : undefined;
+        canvas.keep = undefined;
 
         if (mayContainFontAwesome(nextCode)) {
           await waitForFontAwesomeToLoad?.();
@@ -201,6 +239,7 @@
           canvas.attach(graphDiv, code, config, renderedDiagramType, currentVisualLayout);
         else canvas.destroy();
         removeVisualDragging = setupVisualDragging({
+          canRegroup: () => Boolean(canvas.regroup),
           diagramType: detectedDiagramType,
           editable,
           engine: layoutEngineFromDocument(nextCode, nextConfig),
@@ -210,6 +249,7 @@
           onGuides: (guides) => {
             canvas.guides = guides;
           },
+          onRegroup: (keys, group) => canvas.regroup?.(keys, group) ?? false,
           panZoomState,
           rough: state.rough,
           selection: (key) => canvas.dragKeys(key),
@@ -219,6 +259,7 @@
         if (graphDiv && state.panZoom) {
           handlePanZoom(state, graphDiv);
           if (appearanceViewport) panZoomState.restoreViewport(appearanceViewport);
+          restoreView?.();
         } else {
           panZoomState.destroy();
         }
@@ -227,7 +268,6 @@
           view.parentElement.scrollTop = scroll;
         }
         visualLayoutKey = JSON.stringify(currentVisualLayout ?? null);
-        renderedLayout = currentVisualLayout;
         error = undefined;
       } else if (manualUpdate) {
         manualUpdate = false;
@@ -297,12 +337,6 @@
     shouldShowGrid && `grid-bg-${mode.current}`
   ]}>
   <div id="container" bind:this={container} class="absolute inset-0 overflow-hidden"></div>
-  {#if !rough && hasRenderedDiagram && (canvas.graph.nodes.length || canEditOnCanvas || toolbarStart || toolbarEnd)}<CanvasTools
-      model={canvas}
-      {editable}
-      {onComment}
-      {toolbarStart}
-      {toolbarEnd} />{/if}
   {#if !rough && hasRenderedDiagram}
     <VisualEditLayer
       model={canvas}
@@ -310,15 +344,59 @@
       enabled={editable}
       locked={validatedState.current.error !== undefined}
       {onSourceSelect} />
+    {#if showsTools}<CanvasOverlay model={canvas} {editable} />{/if}
   {/if}
-  {#if onSourceSelect && !rough && hasRenderedDiagram && !canvas.selected.length && !canvas.presenting}
-    <div
-      class="pointer-events-none absolute bottom-14 left-1/2 max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-md border bg-background/90 px-2 py-1 text-center text-xs text-muted-foreground shadow-sm">
-      {editable ? 'Drag entities to move · ' : ''}Scroll to zoom · Hold Space + drag to pan ·
-      {canEditOnCanvas ? 'Double-click to edit text' : 'Double-click to open source'}
+  <div
+    class="pointer-events-none absolute inset-x-3 top-3 z-30 flex flex-wrap items-start justify-between gap-2">
+    <div class="pointer-events-auto flex items-start gap-2">
+      {#if !canvas.presenting}{@render toolbarStart?.()}{/if}
+      {#if showsTools}<CanvasTools model={canvas} {editable} />{/if}
     </div>
-    <span class="sr-only" role="status">{navigationMessage}</span>
+    {#if editable && hasRenderedDiagram && !canvas.presenting}
+      <div class="pointer-events-auto ml-auto max-w-full">
+        {#if !rough}<ViewPills model={canvas} />
+        {:else if onLayoutChange}
+          <div data-canvas-chrome>
+            <LayoutToolbar
+              pill
+              code={validatedState.current.code}
+              config={validatedState.current.mermaid}
+              diagramType={validatedState.current.diagramType}
+              onChange={onLayoutChange} />
+          </div>
+        {/if}
+      </div>
+    {/if}
+  </div>
+  {#if controls && hasRenderedDiagram}
+    <div class={['absolute right-3 z-20', editable ? 'top-28 @min-[44rem]:top-16' : 'top-3']}>
+      <ViewControls {panZoomState} {fullScreenHref} {onFullScreen} />
+    </div>
   {/if}
+  {#if !rough && hasRenderedDiagram && (showsTools || editable)}
+    <div
+      class="pointer-events-none absolute inset-x-3 bottom-14 z-30 flex flex-col items-center gap-2 @min-[52rem]:bottom-3 @min-[52rem]:px-52">
+      {#if canvas.message}
+        <p
+          class="canvas-panel pointer-events-auto flex max-w-md items-center gap-2 px-3 py-2 text-xs"
+          role="status">
+          {canvas.message}<button
+            class="rounded px-1 hover:bg-muted"
+            aria-label="Dismiss message"
+            onclick={() => (canvas.message = '')}>×</button>
+        </p>
+      {/if}
+      {#if canvas.selected.length && !canvas.presenting}
+        <SelectionBar model={canvas} {editable} {onComment} />
+      {:else if onSourceSelect && !canvas.presenting}
+        <p
+          class="hidden max-w-full rounded-full border bg-background/90 px-3 py-1 text-center text-xs text-muted-foreground @min-[64rem]:block">
+          {hint}
+        </p>
+      {/if}
+    </div>
+  {/if}
+  {#if onSourceSelect}<span class="sr-only" role="status">{navigationMessage}</span>{/if}
   {#if error}
     <PreviewErrorOverlay
       {error}
@@ -343,7 +421,7 @@
   #view :global(.canvas-selected > rect),
   #view :global(.canvas-selected > polygon),
   #view :global(.canvas-selected .basic.label-container) {
-    stroke: #0284c7 !important;
+    stroke: var(--canvas-select) !important;
     stroke-width: 3px !important;
   }
   #view :global(.canvas-selected.attribute-name),
@@ -353,18 +431,35 @@
   }
   #view :global(path.canvas-selected),
   #view :global(path.canvas-related) {
-    stroke: #0284c7 !important;
+    stroke: var(--canvas-select) !important;
     /* ER cardinality markers scale with stroke width; highlight without enlarging them. */
-    filter: drop-shadow(0 0 1px #0284c7);
+    filter: drop-shadow(0 0 1px var(--canvas-select));
   }
   #view :global(path[data-ve-selected]),
   #view :global(line[data-ve-selected]) {
-    stroke: #0284c7 !important;
-    filter: drop-shadow(0 0 1px #0284c7);
+    stroke: var(--canvas-select) !important;
+    filter: drop-shadow(0 0 1px var(--canvas-select));
+  }
+  #view :global(g[data-ve-kind]:hover) {
+    filter: drop-shadow(0 0 1.5px var(--canvas-select));
+  }
+  #view :global(.canvas-drop-target > rect),
+  #view :global(.canvas-drop-target > path) {
+    stroke: var(--canvas-select) !important;
+    stroke-width: 3px !important;
+    stroke-dasharray: 8 4;
+  }
+  #container :global(svg:focus) {
+    outline: none;
+  }
+  #container:has(:global(svg:focus-visible)) {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--canvas-select) 60%, transparent);
   }
   #view :global(.canvas-dimmed) {
     opacity: 0.16;
   }
+  #view :global(svg.pan-tool),
+  #view :global(svg.pan-tool *),
   #view :global(svg.space-pan),
   #view :global(svg.space-pan *) {
     cursor: grab !important;

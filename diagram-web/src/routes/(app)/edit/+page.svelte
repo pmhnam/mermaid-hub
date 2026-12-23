@@ -6,7 +6,6 @@
   import History from '$/components/History/History.svelte';
   import { startAutoSave } from '$/components/History/historyState.svelte';
   import Navbar from '$/components/Navbar.svelte';
-  import PanZoomToolbar from '$/components/PanZoomToolbar.svelte';
   import Preset from '$/components/Preset.svelte';
   import Share from '$/components/Share.svelte';
   import SyncRoughToolbar from '$/components/SyncRoughToolbar.svelte';
@@ -20,11 +19,13 @@
   import View from '$/components/View.svelte';
   import type { EditorMode, SourceRange, SourceSelectionRequest, Tab } from '$/types';
   import { PanZoomState } from '$/util/panZoom';
-  import { validatedState, updateCodeStore, urls } from '$/util/state.svelte';
+  import { validatedState, updateCodeStore, updateLayoutEngine, urls } from '$/util/state.svelte';
+  import { editorPanelOpen } from '$/util/editorPanel.svelte';
+  import CodeToggle from '$/components/canvas/CodeToggle.svelte';
   import { logEvent } from '$/util/stats';
   import { initHandler } from '$/util/util';
   import type { VisualLayout } from '$/visual/layout';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import CodeIcon from '~icons/custom/code';
   import HistoryIcon from '~icons/material-symbols/history';
   import GearIcon from '~icons/material-symbols/settings-outline-rounded';
@@ -59,6 +60,7 @@
 
   const selectSource = (range: SourceRange): void => {
     isViewMode = false;
+    editorPanelOpen.value = true;
     updateCodeStore({ editorMode: 'code' });
     selectionRequest = { ...range, id: ++selectionId };
   };
@@ -94,11 +96,15 @@
     isViewMode = true;
   };
 
-  let editorPane: Resizable.Pane | undefined;
+  let editorPane: Resizable.Pane | undefined = $state();
+  let editorSize = 30;
   $effect(() => {
-    if (isMobile) {
-      editorPane?.resize(50);
-    }
+    const pane = editorPane;
+    const mobile = isMobile;
+    const open = editorPanelOpen.value;
+    if (!pane || !width) return;
+    // Reading the size of the pane here would run this on every drag of the handle.
+    untrack(() => pane.resize(mobile ? 50 : open ? editorSize : 0));
   });
 </script>
 
@@ -113,6 +119,10 @@
           logEvent('mobileViewToggle');
         }} /> View
     </div>
+  {/snippet}
+
+  {#snippet codeToggle()}
+    <CodeToggle type={validatedState.current.diagramType} />
   {/snippet}
 
   {#snippet mobileActions()}
@@ -183,7 +193,15 @@
         direction="horizontal"
         autoSaveId="liveEditor"
         class="gap-4 p-2 pt-0 sm:gap-0 sm:p-6 sm:pt-0">
-        <Resizable.Pane bind:this={editorPane} defaultSize={30} minSize={15}>
+        <Resizable.Pane
+          bind:this={editorPane}
+          defaultSize={30}
+          minSize={15}
+          collapsible
+          collapsedSize={0}
+          onResize={(size) => {
+            if (!isMobile && size > 0) editorSize = size;
+          }}>
           <div class="flex h-full flex-col gap-4 sm:gap-6">
             <Card
               onselect={tabSelectHandler}
@@ -205,20 +223,21 @@
             </div>
           </div>
         </Resizable.Pane>
-        <Resizable.Handle class="mr-1 hidden opacity-0 sm:block" />
+        <Resizable.Handle class={['mr-1 hidden opacity-0', editorPanelOpen.value && 'sm:block']} />
         <Resizable.Pane minSize={15} class="relative flex h-full flex-1 flex-col overflow-hidden">
           <View
             onSourceSelect={selectSource}
             {panZoomState}
             shouldShowGrid={validatedState.current.grid}
             editable
+            controls
+            fullScreenHref={urls.current.view}
+            onLayoutChange={updateLayoutEngine}
             onVisualLayoutChange={updateVisualLayout}
+            toolbarStart={isMobile ? undefined : codeToggle}
             visualLayout={validatedState.current.visualLayout} />
-          <div class="absolute top-0 right-0">
-            <PanZoomToolbar {panZoomState} fullScreenHref={urls.current.view} />
-          </div>
-          <div class="absolute right-0 bottom-0"><VersionSecurityToolbar /></div>
-          <div class="absolute bottom-0 left-0 sm:left-5"><SyncRoughToolbar /></div>
+          <div class="absolute right-3 bottom-3"><VersionSecurityToolbar /></div>
+          <div class="absolute bottom-3 left-3"><SyncRoughToolbar /></div>
         </Resizable.Pane>
         {#if isHistoryOpen}
           <Resizable.Handle class="ml-1 hidden opacity-0 sm:block" />

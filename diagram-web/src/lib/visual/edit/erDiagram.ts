@@ -17,14 +17,17 @@ import {
   scanLines,
   type ScannedLine
 } from './common';
+import { directionControl, setDirectionStatement, setStyle, styleActions } from './styles';
 import { EditError } from './textEdits';
 import type {
   DiagramAdapter,
+  DirectionControl,
   EditAction,
   EditResult,
   ElementDescription,
   ElementRef,
   PaletteItem,
+  StylePatch,
   TextEdit
 } from './types';
 
@@ -104,6 +107,8 @@ export interface ErModel {
 
 export type ErOp =
   | { type: 'addEntity' }
+  | { direction: string; type: 'setDirection' }
+  | { names: string[]; patch: StylePatch; type: 'setEntityStyle' }
   | { name: string; newName: string; type: 'renameEntity' }
   | { alias: string; name: string; type: 'setEntityAlias' }
   | { name: string; type: 'duplicateEntity' }
@@ -611,6 +616,14 @@ export const apply = (_source: string, model: ErModel, op: ErOp): EditResult => 
       return { edits: dropLines(model, new Set([relation.lineIndex]), new Set()), select: null };
     }
 
+    case 'setEntityStyle': {
+      for (const name of op.names) getEntity(name);
+      return { edits: setStyle(lines, headerIndex, op.names, op.patch) };
+    }
+
+    case 'setDirection':
+      return { edits: setDirectionStatement(lines, headerIndex, op.direction), resetLayout: true };
+
     default:
       throw new EditError('Unsupported operation.');
   }
@@ -621,7 +634,13 @@ export const apply = (_source: string, model: ErModel, op: ErOp): EditResult => 
 // ---------------------------------------------------------------------------
 
 export const palette = (): PaletteItem<ErOp>[] => [
-  { icon: 'table', id: 'entity', label: 'Add table', op: { type: 'addEntity' } }
+  {
+    caption: 'Table',
+    icon: 'table',
+    id: 'entity',
+    label: 'Add table',
+    op: { type: 'addEntity' }
+  }
 ];
 
 const RELATION_TYPES: { from: Cardinality; label: string; to: Cardinality }[] = [
@@ -670,6 +689,11 @@ export const describe = (
           label: 'Duplicate',
           op: { name, type: 'duplicateEntity' }
         },
+        ...styleActions<ErOp>(model.lines, model.headerIndex, [name], (patch) => ({
+          names: [name],
+          patch,
+          type: 'setEntityStyle'
+        })),
         { icon: 'delete', id: 'delete', label: 'Delete', op: { name, type: 'deleteEntity' } }
       ],
       quickAdd: { label: 'Add column', op: addColumn },
@@ -779,6 +803,25 @@ export const describe = (
   return null;
 };
 
+export const describeMany = (ids: string[], model: ErModel): ElementDescription<ErOp> | null => {
+  const names = ids.filter((id) => model.entities.has(id));
+  if (names.length < 2) return null;
+  return {
+    actions: styleActions<ErOp>(model.lines, model.headerIndex, names, (patch) => ({
+      names,
+      patch,
+      type: 'setEntityStyle'
+    })),
+    title: `${names.length} tables`
+  };
+};
+
+export const direction = (model: ErModel): DirectionControl<ErOp> | null =>
+  directionControl(model.lines, model.headerIndex, (value) => ({
+    direction: value,
+    type: 'setDirection'
+  }));
+
 // ---------------------------------------------------------------------------
 // SVG binding
 // ---------------------------------------------------------------------------
@@ -829,6 +872,8 @@ const adapter: DiagramAdapter<ErModel, ErOp> = {
   apply,
   bind,
   describe,
+  describeMany,
+  direction,
   kind: 'er',
   palette,
   parse

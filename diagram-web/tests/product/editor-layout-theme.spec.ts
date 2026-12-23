@@ -50,9 +50,13 @@ test('resizes the editor and aligns the collapsed sidebar and preview toolbar', 
   await page.getByLabel('Appearance', { exact: true }).last().selectOption('light');
   const svg = page.locator('#container svg.erDiagram');
   await expect(svg).toBeVisible();
+  const viewport = svg.locator('.svg-pan-zoom_viewport');
+  const fitted = await viewport.getAttribute('transform');
   await page.getByTitle('Zoom in', { exact: true }).click();
+  // The new position is drawn one frame after the click.
+  await expect(viewport).not.toHaveAttribute('transform', fitted ?? '');
   const id = await svg.getAttribute('id');
-  const transform = await svg.locator('.svg-pan-zoom_viewport').getAttribute('transform');
+  const transform = await viewport.getAttribute('transform');
   const editor = page.getByTestId('product-editor');
   const width = () => editor.evaluate((element) => element.getBoundingClientRect().width);
   const initial = await width();
@@ -119,26 +123,27 @@ test('resizes the editor and aligns the collapsed sidebar and preview toolbar', 
   const hideCodeBox = await page.getByRole('button', { name: 'Hide code' }).boundingBox();
   const findBox = await page.getByRole('button', { name: 'Find in diagram' }).boundingBox();
   const layoutBox = await toolbar.getByRole('button', { name: 'Choose layout' }).boundingBox();
-  const zoomBox = await toolbar.getByRole('button', { name: 'Zoom options' }).boundingBox();
-  const fullBox = await toolbar
+  const directionBox = await toolbar
+    .getByRole('button', { name: 'Choose direction' })
+    .boundingBox();
+  const view = page.getByTestId('view-controls');
+  const zoomBox = await view.getByRole('button', { name: 'Zoom options' }).boundingBox();
+  const fullBox = await view
     .getByRole('button', { name: 'Full screen', exact: true })
     .boundingBox();
-  if (!hideCodeBox || !findBox || !layoutBox || !zoomBox || !fullBox)
+  if (!hideCodeBox || !findBox || !layoutBox || !directionBox || !zoomBox || !fullBox)
     throw new Error('Missing toolbar control');
-  for (const box of [hideCodeBox, findBox]) {
-    expect(Math.abs(box.y + box.height / 2 - zoomBox.y - zoomBox.height / 2)).toBeLessThan(2);
+  // Everything on top sits on one line; the view controls are stacked at the right edge.
+  for (const box of [hideCodeBox, findBox, directionBox]) {
+    expect(Math.abs(box.y - layoutBox.y + (box.height - layoutBox.height) / 2)).toBeLessThan(2);
   }
   const previewBounds = await page.getByRole('region', { name: 'Diagram preview' }).boundingBox();
   const canvasBounds = await page.locator('#container').boundingBox();
   if (!previewBounds || !canvasBounds) throw new Error('Missing preview canvas');
   expect(Math.abs(canvasBounds.y - previewBounds.y)).toBeLessThan(1);
   expect(Math.abs(canvasBounds.height - previewBounds.height)).toBeLessThan(1);
-  expect(
-    Math.abs(layoutBox.y + layoutBox.height / 2 - zoomBox.y - zoomBox.height / 2)
-  ).toBeLessThan(1);
-  expect(
-    Math.abs(layoutBox.y + layoutBox.height / 2 - fullBox.y - fullBox.height / 2)
-  ).toBeLessThan(1);
+  expect(Math.abs(zoomBox.x + zoomBox.width / 2 - fullBox.x - fullBox.width / 2)).toBeLessThan(1);
+  expect(zoomBox.y).toBeGreaterThan(layoutBox.y + layoutBox.height);
   await page.screenshot({
     animations: 'disabled',
     path: testInfo.outputPath('aligned-dark-workspace.png')

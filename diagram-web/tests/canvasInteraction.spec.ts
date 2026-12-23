@@ -52,7 +52,8 @@ for (const engine of ['dagre', 'elk']) {
     await page.mouse.move(movedBox.x + movedBox.width / 2 + 100, movedBox.y + 65, { steps: 10 });
     await page.mouse.up();
     await expect(entity).not.toHaveAttribute('transform', before ?? '');
-    await expect(page.locator('#container svg')).not.toHaveAttribute('id', renderedId ?? '');
+    // Nodes move in place: the diagram is not drawn again.
+    await expect(page.locator('#container svg')).toHaveAttribute('id', renderedId ?? '');
     await expect.poll(async () => (await matrix()).scale).toBeCloseTo(panned.scale, 5);
     await expect.poll(async () => (await matrix()).x).toBeCloseTo(panned.x, 5);
     await expect.poll(async () => (await matrix()).y).toBeCloseTo(panned.y, 5);

@@ -46,6 +46,20 @@ describe('local diagram appearance', () => {
     });
     expect(result.code).toContain('erDiagram\r\nA ||--o{ B : contains');
   });
+  it('keeps the family of a theme that has a dark variant', () => {
+    expect(diagramForAppearance('graph TD; A-->B', { theme: 'redux' }, 'dark').config.theme).toBe(
+      'redux-dark'
+    );
+    expect(diagramForAppearance('graph TD; A-->B', { theme: 'forest' }, 'dark').config.theme).toBe(
+      'dark'
+    );
+    const code = '---\nconfig:\n  look: neo\n---\ngraph TD; A-->B';
+    const result = diagramForAppearance(code, { theme: 'neo' }, 'dark');
+    expect(parse(result.code.split('---')[1]).config).toMatchObject({
+      look: 'neo',
+      theme: 'neo-dark'
+    });
+  });
   it('leaves standalone embed themes and light-mode custom palettes intact', () => {
     const config = { theme: 'forest' as const };
     expect(diagramForAppearance('graph TD; A-->B', config).config).toBe(config);

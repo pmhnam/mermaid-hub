@@ -9,6 +9,10 @@ export interface Bounds {
   width: number;
   height: number;
 }
+/** What a node says on the canvas; its id only means something to people who read the code. */
+export const nodeText = (element: Element | null | undefined): string | undefined =>
+  element?.querySelector('.nodeLabel, .label text, .classTitle')?.textContent?.trim() || undefined;
+
 export interface CanvasItem {
   id: string;
   kind: 'node' | 'field' | 'edge';

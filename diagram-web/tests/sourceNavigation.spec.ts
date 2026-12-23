@@ -1,5 +1,6 @@
 import { defaultState } from '$/constants';
 import { serializeState } from '$/util/serde';
+import type { Locator } from '@playwright/test';
 import { expect, test } from './test';
 
 const erState = (code: string): string =>
@@ -8,6 +9,17 @@ const erState = (code: string): string =>
     code,
     mermaid: JSON.stringify({ securityLevel: 'strict', theme: 'default' })
   })}`;
+
+/** Double-clicking edits the text on the canvas; the toolbar leads to the code. */
+const showInCode = async (target: Locator): Promise<void> => {
+  // The toolbar of the previous selection may lie on top of the target.
+  await target
+    .page()
+    .locator('#container')
+    .click({ position: { x: 300, y: 5 } });
+  await target.click();
+  await target.page().getByRole('button', { name: 'Show in code', exact: true }).click();
+};
 
 test.describe('Source navigation', () => {
   for (const engine of ['dagre', 'elk']) {
@@ -41,20 +53,20 @@ test.describe('Source navigation', () => {
         '.attribute-comment',
         '.row-rect-odd'
       ]) {
-        await entity.locator(selector).first().dblclick();
-        await page.keyboard.press('Control+C');
+        await showInCode(entity.locator(selector).first());
+        await page.keyboard.press('ControlOrMeta+C');
         await expect
           .poll(() => page.evaluate(() => navigator.clipboard.readText()))
           .toBe('UUID id PK "Product identifier"');
       }
-      await entity.locator('.attribute-name').nth(1).dblclick();
-      await page.keyboard.press('Control+C');
+      await showInCode(entity.locator('.attribute-name').nth(1));
+      await page.keyboard.press('ControlOrMeta+C');
       await expect
         .poll(() => page.evaluate(() => navigator.clipboard.readText()))
         .toBe('VARCHAR(255) product_name "Display name"');
       for (let index = 0; index < 2; index++) {
-        await svg.locator(`.edgeLabel .label[data-id$="_${index}"]`).dblclick();
-        await page.keyboard.press('Control+C');
+        await showInCode(svg.locator(`.edgeLabel .label[data-id$="_${index}"]`));
+        await page.keyboard.press('ControlOrMeta+C');
         await expect
           .poll(() => page.evaluate(() => navigator.clipboard.readText()))
           .toBe(
@@ -87,8 +99,8 @@ test.describe('Source navigation', () => {
       await page.reload();
       await expect(entity).toBeVisible();
       await expect(entity).not.toHaveAttribute('transform', before ?? '');
-      await entity.locator('.attribute-name').nth(1).dblclick();
-      await page.keyboard.press('Control+C');
+      await showInCode(entity.locator('.attribute-name').nth(1));
+      await page.keyboard.press('ControlOrMeta+C');
       await expect
         .poll(() => page.evaluate(() => navigator.clipboard.readText()))
         .toBe('VARCHAR(255) product_name "Display name"');
@@ -154,8 +166,8 @@ test.describe('Source navigation', () => {
     await page.goto(erState(code));
     const svg = page.locator('#container svg');
     await expect(svg).toBeVisible();
-    await svg.locator('.attribute-name').nth(1).dblclick();
-    await page.keyboard.press('Control+C');
+    await showInCode(svg.locator('.attribute-name').nth(1));
+    await page.keyboard.press('ControlOrMeta+C');
 
     await expect
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
@@ -169,9 +181,9 @@ test.describe('Source navigation', () => {
     );
     const field = page.locator('#container svg .attribute-name').nth(1);
     await expect(field).toBeVisible();
-    await field.dblclick();
+    await showInCode(field);
     await expect(page.locator('.cm-editor')).toBeVisible();
-    await page.keyboard.press('Control+C');
+    await page.keyboard.press('ControlOrMeta+C');
     await expect
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
       .toBe('TEXT status');

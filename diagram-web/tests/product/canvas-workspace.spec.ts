@@ -31,9 +31,13 @@ test('preserves the rendered canvas on editor toggle and supports themes, versio
   await expect(page.getByText('Live and synchronized', { exact: true })).toBeVisible();
   const svg = page.locator('#container svg.erDiagram');
   await expect(svg).toBeVisible();
+  const viewport = svg.locator('.svg-pan-zoom_viewport');
+  const fitted = await viewport.getAttribute('transform');
   await page.getByTitle('Zoom in', { exact: true }).click();
+  // The new position is drawn one frame after the click.
+  await expect(viewport).not.toHaveAttribute('transform', fitted ?? '');
   const id = await svg.getAttribute('id');
-  const transform = await svg.locator('.svg-pan-zoom_viewport').getAttribute('transform');
+  const transform = await viewport.getAttribute('transform');
   await page.getByRole('button', { name: 'Hide code', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Edit code', exact: true })).toBeVisible();
   await expect(svg).toHaveAttribute('id', id ?? '');
@@ -145,7 +149,7 @@ test('preserves the rendered canvas on editor toggle and supports themes, versio
   await expect(dialog.getByText('Please review the SKU key.', { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'Resolve', exact: true }).click();
   await expect(dialog.getByText('Please review the SKU key.', { exact: true })).toHaveCount(0);
-  await dialog.getByLabel('Show resolved').check();
+  await dialog.getByRole('button', { name: 'Resolved', exact: true }).click();
   await dialog.getByRole('button', { name: 'Delete comment', exact: true }).click();
   await expect(dialog.getByText('Please review the SKU key.', { exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();

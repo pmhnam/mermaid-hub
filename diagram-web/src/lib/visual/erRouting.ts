@@ -78,7 +78,12 @@ const simplifyRoute = (points: Point[]): Point[] => {
   return result;
 };
 
-const portTowards = (box: EntityBounds, target: Point): { point: Point; direction: Point } => {
+interface Port {
+  direction: Point;
+  point: Point;
+}
+
+const portTowards = (box: EntityBounds, target: Point, flipped = false): Port => {
   const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   const dx = target.x - center.x,
     dy = target.y - center.y;
@@ -86,7 +91,11 @@ const portTowards = (box: EntityBounds, target: Point): { point: Point; directio
     const padding = Math.min(12, size / 4);
     return Math.max(start + padding, Math.min(start + size - padding, value));
   };
-  if (Math.abs(dx) / Math.max(box.width, 1) >= Math.abs(dy) / Math.max(box.height, 1)) {
+  const beside = Math.abs(dx) > box.width / 2;
+  const beyond = Math.abs(dy) > box.height / 2;
+  const sideways = Math.abs(dx) / Math.max(box.width, 1) >= Math.abs(dy) / Math.max(box.height, 1);
+  // Both sides face a target that lies diagonally from the box, so either can be used.
+  if (flipped && beside && beyond ? !sideways : sideways) {
     const sign = dx >= 0 ? 1 : -1;
     return {
       direction: { x: sign, y: 0 },
@@ -100,14 +109,31 @@ const portTowards = (box: EntityBounds, target: Point): { point: Point; directio
   };
 };
 
+/** Whether a line runs back over itself, which looks like a spike instead of a bend. */
+const doublesBack = (points: Point[]): boolean =>
+  points.some((point, index) => {
+    const before = points[index - 1];
+    const after = points[index + 1];
+    if (!before || !after) return false;
+    return (
+      (before.x === point.x &&
+        point.x === after.x &&
+        (point.y - before.y) * (after.y - point.y) < 0) ||
+      (before.y === point.y &&
+        point.y === after.y &&
+        (point.x - before.x) * (after.x - point.x) < 0)
+    );
+  });
+
 const routeThroughWaypoints = (
   from: EntityBounds,
   to: EntityBounds,
   waypoints: Point[],
   self: boolean
 ): Point[] => {
+  const last = waypoints[waypoints.length - 1];
   const start = portTowards(from, waypoints[0]);
-  const end = portTowards(to, waypoints[waypoints.length - 1]);
+  const end = portTowards(to, last);
   if (self && start.point.x === end.point.x && start.point.y === end.point.y) {
     if (start.direction.x) {
       start.point.y = from.y + from.height / 4;
@@ -117,29 +143,41 @@ const routeThroughWaypoints = (
       end.point.x = from.x + (from.width * 3) / 4;
     }
   }
-  const stub = (port: ReturnType<typeof portTowards>): Point => ({
-    x: port.point.x + port.direction.x * 24,
-    y: port.point.y + port.direction.y * 24
+  const stub = ({ direction, point }: Port, length = 24): Point => ({
+    x: point.x + direction.x * length,
+    y: point.y + direction.y * length
   });
-  const points = [start.point, stub(start)];
-  let horizontal = start.direction.x !== 0;
-  const connect = (point: Point, horizontalFirst: boolean): void => {
-    const previous = points[points.length - 1];
-    points.push(
-      horizontalFirst ? { x: point.x, y: previous.y } : { x: previous.x, y: point.y },
-      point
-    );
+  /** The straight part at a port ends at the bend when that is closer. */
+  const reach = ({ direction, point }: Port, bend: Point): number =>
+    Math.min(24, Math.abs(direction.x ? bend.x - point.x : bend.y - point.y));
+  const build = (first: Port, final: Port, lengths?: [number, number]): Point[] => {
+    const points = [first.point, stub(first, lengths?.[0])];
+    let horizontal = first.direction.x !== 0;
+    const connect = (point: Point, horizontalFirst: boolean): void => {
+      const previous = points[points.length - 1];
+      points.push(
+        horizontalFirst ? { x: point.x, y: previous.y } : { x: previous.x, y: point.y },
+        point
+      );
+    };
+    for (const waypoint of waypoints) {
+      const previous = points[points.length - 1];
+      connect(waypoint, horizontal);
+      if (previous.x !== waypoint.x && previous.y !== waypoint.y) horizontal = !horizontal;
+      else if (previous.x !== waypoint.x) horizontal = true;
+      else if (previous.y !== waypoint.y) horizontal = false;
+    }
+    connect(stub(final, lengths?.[1]), final.direction.y !== 0);
+    points.push(final.point);
+    return simplifyRoute(points);
   };
-  for (const waypoint of waypoints) {
-    const previous = points[points.length - 1];
-    connect(waypoint, horizontal);
-    if (previous.x !== waypoint.x && previous.y !== waypoint.y) horizontal = !horizontal;
-    else if (previous.x !== waypoint.x) horizontal = true;
-    else if (previous.y !== waypoint.y) horizontal = false;
-  }
-  connect(stub(end), end.direction.y !== 0);
-  points.push(end.point);
-  return simplifyRoute(points);
+  const route = build(start, end);
+  if (self || !doublesBack(route)) return route;
+  // A bend beside both entities: leave them on that side, around whatever lies between them.
+  const first = portTowards(from, waypoints[0], true);
+  const final = portTowards(to, last, true);
+  const around = build(first, final, [reach(first, waypoints[0]), reach(final, last)]);
+  return doublesBack(around) ? route : around;
 };
 
 const distance = (a: Point, b: Point): number => Math.hypot(b.x - a.x, b.y - a.y);

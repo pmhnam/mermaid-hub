@@ -134,9 +134,11 @@ test('workspace navigation and editor controls adapt to a narrow viewport', asyn
     await page.getByLabel('Diagram title').fill('Mobile Diagram');
     await page.getByRole('button', { name: 'Create', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible();
+    await expect(page.locator('.cm-content')).toContainText('Christmas');
     await page.getByRole('button', { name: 'Preview' }).click();
     await expect(page.getByRole('region', { name: 'Diagram preview' })).toBeVisible();
-    await page.locator('#container svg').getByText('Christmas', { exact: true }).first().dblclick();
+    await page.locator('#container svg').getByText('Christmas', { exact: true }).first().click();
+    await page.getByRole('button', { name: 'Show in code', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Edit' })).toHaveAttribute(
       'aria-pressed',
       'true'

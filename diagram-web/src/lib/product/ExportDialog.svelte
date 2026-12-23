@@ -6,6 +6,7 @@
     copyPngExport,
     downloadDiagramExport,
     exportDiagram,
+    getSvgDimensions,
     serializeDiagramSvg,
     type DiagramExportBackground,
     type DiagramExportFormat
@@ -14,6 +15,7 @@
   import CopyIcon from '~icons/material-symbols/content-copy-outline-rounded';
   import { exportErSql, importedSqlDialect } from '$/sql/mermaidSql';
   import type { SqlDialect } from '$/sql/types';
+  import type { VisualLayout } from '$/visual/layout';
   import { createExportFilename } from '$/product/export';
 
   interface Props {
@@ -23,12 +25,22 @@
     open: boolean;
     svgElement: SVGSVGElement | null;
     title: string;
+    visualLayout?: VisualLayout | null;
   }
 
-  let { code, config, getSvgElement, open = $bindable(), svgElement, title }: Props = $props();
+  let {
+    code,
+    config,
+    getSvgElement,
+    open = $bindable(),
+    svgElement,
+    title,
+    visualLayout
+  }: Props = $props();
   let format = $state<DiagramExportFormat>('png');
   let backgroundType = $state<DiagramExportBackground['type']>('white');
   let customColor = $state('#f4efe6');
+  let scale = $state(2);
   let action = $state<'copy' | 'download' | null>(null);
   let error = $state('');
   let copied = $state(false);
@@ -68,6 +80,15 @@
   const effectiveBackground = $derived<DiagramExportBackground>(
     format === 'pdf' ? { type: 'white' } : background
   );
+  const pixels = $derived.by(() => {
+    if (!currentSvgElement) return '';
+    try {
+      const { height, width } = getSvgDimensions(currentSvgElement);
+      return `${Math.round(width * scale)} × ${Math.round(height * scale)} px`;
+    } catch {
+      return '';
+    }
+  });
   const previewSource = $derived(
     currentSvgElement
       ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
@@ -98,8 +119,10 @@
       code,
       config,
       format: requestedFormat,
+      scale: requestedFormat === 'png' ? scale : undefined,
       svgElement: latestSvgElement as SVGSVGElement,
-      title
+      title,
+      visualLayout
     });
   };
 
@@ -191,7 +214,7 @@
         {:else}
           <fieldset disabled={format === 'mmd' || format === 'pdf'} class="disabled:opacity-50">
             <legend class="mb-2 text-sm font-semibold">Background</legend>
-            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div class="grid grid-cols-2 gap-2">
               {#each ['white', 'black', 'transparent', 'custom'] as value (value)}
                 <label
                   class="flex cursor-pointer items-center gap-2 rounded-md border border-input p-2 text-sm font-medium has-checked:border-primary has-checked:bg-primary/10 has-checked:ring-1 has-checked:ring-primary">
@@ -218,6 +241,26 @@
               </p>
             {/if}
           </fieldset>
+          {#if format === 'png'}
+            <fieldset>
+              <legend class="mb-2 text-sm font-semibold">Size</legend>
+              <div class="flex items-center gap-2">
+                {#each [1, 2, 3, 4] as value (value)}
+                  <label
+                    class="cursor-pointer rounded-md border border-input px-3 py-1.5 text-sm font-medium has-checked:border-primary has-checked:bg-primary/10 has-checked:ring-1 has-checked:ring-primary has-focus-visible:outline-2">
+                    <input
+                      class="sr-only"
+                      type="radio"
+                      name="export-size"
+                      bind:group={scale}
+                      {value} />
+                    {value}x
+                  </label>
+                {/each}
+                <span class="text-xs text-muted-foreground">{pixels}</span>
+              </div>
+            </fieldset>
+          {/if}
         {/if}
       </div>
 

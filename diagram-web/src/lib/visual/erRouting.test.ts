@@ -61,6 +61,17 @@ describe('ER relationship routing', () => {
       true
     );
   });
+  it('goes around what lies between two entities instead of doubling back', () => {
+    const above = { height: 60, width: 100, x: 0, y: 0 };
+    const below = { height: 60, width: 100, x: 0, y: 200 };
+    expect(routeErRelationship(above, below, 0, false, [{ x: 130, y: 130 }])).toEqual([
+      { x: 100, y: 48 },
+      { x: 130, y: 48 },
+      { x: 130, y: 212 },
+      { x: 100, y: 212 }
+    ]);
+  });
+
   it('does not add a kink for an extra bend on a straight segment', () => {
     const from = { height: 100, width: 100, x: 0, y: 0 };
     const to = { ...from, y: 300 };

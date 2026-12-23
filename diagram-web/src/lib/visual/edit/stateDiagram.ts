@@ -13,13 +13,22 @@ import {
   uniqueId,
   type ScannedLine
 } from './common';
+import {
+  directionControl,
+  retargetStyles,
+  setDirectionStatement,
+  setStyle,
+  styleActions
+} from './styles';
 import { EditError } from './textEdits';
 import type {
   DiagramAdapter,
+  DirectionControl,
   EditResult,
   ElementDescription,
   ElementRef,
   PaletteItem,
+  StylePatch,
   TextEdit
 } from './types';
 
@@ -73,6 +82,8 @@ export interface StateModel {
 
 export type StateOp =
   | { type: 'addState' }
+  | { direction: string; type: 'setDirection' }
+  | { ids: string[]; patch: StylePatch; type: 'setStateStyle' }
   | { from: string; type: 'addConnectedState' }
   | { id: string; label: string; type: 'setStateLabel' }
   | { id: string; type: 'markStart' }
@@ -295,8 +306,13 @@ export function apply(source: string, model: StateModel, op: StateOp): EditResul
       if (label === s.id) return { edits: [] };
       if (VALID_ID_RE.test(label) && !RESERVED.has(label)) {
         if (model.states.has(label)) throw new EditError(`"${label}" already exists.`);
+        const styled = retargetStyles(lines, headerIndex, s.id, label);
         return {
-          edits: s.refs.map((ref) => ({ start: ref.start, end: ref.end, text: label })),
+          edits: [
+            ...s.refs.map((ref) => ({ start: ref.start, end: ref.end, text: label })),
+            ...removeOrReplaceLines(lines, styled.removed, styled.replacements)
+          ],
+          rename: { from: s.id, to: label },
           select: { kind: 'state', id: label }
         };
       }
@@ -345,12 +361,22 @@ export function apply(source: string, model: StateModel, op: StateOp): EditResul
     case 'deleteState': {
       const s = getState(op.id);
       if (s.composite) throw new EditError('Composite states can only be deleted in the code.');
-      const removed = new Set(s.lineIndexes);
-      return {
-        edits: removeOrReplaceLines(lines, removed, orphanReplacements(model, removed, s)),
-        select: null
-      };
+      const styled = retargetStyles(lines, headerIndex, s.id, null);
+      const removed = new Set([...s.lineIndexes, ...styled.removed]);
+      const replacements = new Map([
+        ...styled.replacements,
+        ...orphanReplacements(model, removed, s)
+      ]);
+      return { edits: removeOrReplaceLines(lines, removed, replacements), select: null };
     }
+
+    case 'setStateStyle': {
+      for (const id of op.ids) getState(id);
+      return { edits: setStyle(lines, headerIndex, op.ids, op.patch) };
+    }
+
+    case 'setDirection':
+      return { edits: setDirectionStatement(lines, headerIndex, op.direction), resetLayout: true };
 
     default:
       throw new EditError('Unsupported operation.');
@@ -358,7 +384,15 @@ export function apply(source: string, model: StateModel, op: StateOp): EditResul
 }
 
 export function palette(): PaletteItem<StateOp>[] {
-  return [{ id: 'state', icon: 'rectangle', label: 'Add state', op: { type: 'addState' } }];
+  return [
+    {
+      caption: 'State',
+      icon: 'rectangle',
+      id: 'state',
+      label: 'Add state',
+      op: { type: 'addState' }
+    }
+  ];
 }
 
 export function describe(ref: ElementRef, model: StateModel): ElementDescription<StateOp> | null {
@@ -386,8 +420,14 @@ export function describe(ref: ElementRef, model: StateModel): ElementDescription
         },
         { id: 'start', icon: 'play', label: 'Mark as start', op: { type: 'markStart', id: s.id } },
         { id: 'end', icon: 'stop', label: 'Mark as end', op: { type: 'markEnd', id: s.id } },
+        ...styleActions<StateOp>(model.lines, model.headerIndex, [s.id], (patch) => ({
+          ids: [s.id],
+          patch,
+          type: 'setStateStyle'
+        })),
         { id: 'delete', icon: 'delete', label: 'Delete', op: { type: 'deleteState', id: s.id } }
       ],
+      connectNew: { type: 'addConnectedState', from: s.id },
       quickAdd: { label: 'Add next state', op: { type: 'addConnectedState', from: s.id } },
       range: range ? { start: range.start, end: range.end } : undefined,
       text: {
@@ -425,6 +465,25 @@ export function describe(ref: ElementRef, model: StateModel): ElementDescription
   return null;
 }
 
+export function describeMany(ids: string[], model: StateModel): ElementDescription<StateOp> | null {
+  const states = ids.filter((id) => model.states.has(id));
+  if (states.length < 2) return null;
+  return {
+    actions: styleActions<StateOp>(model.lines, model.headerIndex, states, (patch) => ({
+      ids: states,
+      patch,
+      type: 'setStateStyle'
+    })),
+    title: `${states.length} states`
+  };
+}
+
+export const direction = (model: StateModel): DirectionControl<StateOp> | null =>
+  directionControl(model.lines, model.headerIndex, (value) => ({
+    direction: value,
+    type: 'setDirection'
+  }));
+
 export function bind(svg: SVGSVGElement, model: StateModel): void {
   const prefix = `${svg.id}-state-`;
   svg.querySelectorAll('g.node').forEach((el) => {
@@ -461,6 +520,8 @@ const adapter: DiagramAdapter<StateModel, StateOp> = {
   apply,
   bind,
   describe,
+  describeMany,
+  direction,
   kind: 'state',
   palette,
   parse

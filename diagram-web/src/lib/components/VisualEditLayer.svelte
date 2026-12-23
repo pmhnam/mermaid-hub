@@ -11,40 +11,28 @@
    */
   import type { SourceRange } from '$/types';
   import { elementBounds } from '$/visual/canvasGraph';
-  import type { CanvasModel } from '$/visual/canvasModel.svelte';
+  import type { CanvasModel, FlowDirection } from '$/visual/canvasModel.svelte';
   import { renameLayoutNode } from '$/visual/documentEdits';
+  import { applyVisualLayout } from '$/visual/drag';
   import { adapterFor } from '$/visual/edit';
   import { applyEdits, EditError } from '$/visual/edit/textEdits';
   import type {
     ConnectMode,
     EditAction,
-    EditIcon,
     EditOp,
     EditResult,
     ElementRef
   } from '$/visual/edit/types';
+  import { emptyVisualLayout, isVisualLayoutSupported, type VisualLayout } from '$/visual/layout';
   import { onMount, tick, untrack } from 'svelte';
-  import ShapeIcon from '~icons/material-symbols/category-outline';
-  import CheckIcon from '~icons/material-symbols/check';
-  import CircleIcon from '~icons/material-symbols/circle-outline';
-  import CodeIcon from '~icons/material-symbols/code';
-  import CopyIcon from '~icons/material-symbols/content-copy-outline';
-  import RectangleIcon from '~icons/material-symbols/crop-16-9';
-  import DeleteIcon from '~icons/material-symbols/delete-outline';
-  import FunctionIcon from '~icons/material-symbols/function';
-  import KeyIcon from '~icons/material-symbols/key-outline';
-  import PersonIcon from '~icons/material-symbols/person-outline';
-  import PlayIcon from '~icons/material-symbols/play-arrow-outline';
   import AddIcon from '~icons/material-symbols/add';
-  import ReplayIcon from '~icons/material-symbols/replay';
-  import NoteIcon from '~icons/material-symbols/sticky-note-2-outline';
-  import StopIcon from '~icons/material-symbols/stop-outline';
-  import SwapIcon from '~icons/material-symbols/swap-horiz';
-  import TableIcon from '~icons/material-symbols/table-chart-outline';
-  import TextIcon from '~icons/material-symbols/text-fields';
-  import LineIcon from '~icons/material-symbols/timeline';
+  import CheckIcon from '~icons/material-symbols/check';
+  import CodeIcon from '~icons/material-symbols/code';
   import ConnectIcon from '~icons/material-symbols/trending-flat';
-  import DiamondIcon from '~icons/mdi/rhombus-outline';
+  import EditGlyph from './canvas/EditGlyph.svelte';
+  import InsertToolbar from './canvas/InsertToolbar.svelte';
+  import ShapeGrid from './canvas/ShapeGrid.svelte';
+  import StylePanel from './canvas/StylePanel.svelte';
 
   let {
     model,
@@ -79,30 +67,17 @@
     value: string;
   }
 
-  const icons: Record<EditIcon, typeof AddIcon> = {
-    add: AddIcon,
-    circle: CircleIcon,
-    connect: ConnectIcon,
-    copy: CopyIcon,
-    delete: DeleteIcon,
-    diamond: DiamondIcon,
-    function: FunctionIcon,
-    key: KeyIcon,
-    line: LineIcon,
-    note: NoteIcon,
-    person: PersonIcon,
-    play: PlayIcon,
-    rectangle: RectangleIcon,
-    replay: ReplayIcon,
-    shape: ShapeIcon,
-    stop: StopIcon,
-    swap: SwapIcon,
-    table: TableIcon,
-    text: TextIcon
-  };
+  interface Point {
+    x: number;
+    y: number;
+  }
+
+  /** Open panels that stay open while several values are tried. */
+  const LASTING_PANELS = new Set(['border', 'color', 'presets']);
 
   let layer: HTMLDivElement | undefined = $state();
   let toolbar: HTMLDivElement | undefined = $state();
+  let panel: HTMLDivElement | undefined = $state();
   let input: HTMLInputElement | undefined = $state();
 
   let selection = $state.raw<ElementRef | null>(null);
@@ -116,13 +91,26 @@
   let openMenu = $state<string | null>(null);
   let toolbarWidth = $state(240);
   let layerSize = $state.raw({ height: 0, width: 0 });
-  /** Bottom-right corner of the canvas tools, which sit on top of this layer. */
-  let covered = $state.raw({ bottom: 0, right: 0 });
+  let panelAt = $state.raw({ left: 0, top: 0 });
+  /** The other toolbars on the canvas, which sit on top of this layer. */
+  let chrome = $state.raw<Rect[]>([]);
+  /** The grips that bend the selected line; the toolbar must leave them reachable. */
+  let bends = $state.raw<Rect[]>([]);
+  /** A new connection being drawn from the selected element. */
+  let link = $state.raw<{ from: Point; over: Rect | null; to: Point } | null>(null);
   /** The drawing currently on screen, with the model of the code it was drawn from. */
   let bound = $state.raw<{ parsed: unknown; source: string; svg: SVGSVGElement } | null>(null);
 
   let pending:
-    { deadline: number; editText: boolean; from?: SVGSVGElement; target: ElementRef } | undefined;
+    | {
+        /** Where the new element was dropped, in window coordinates. */
+        at?: Point;
+        deadline: number;
+        editText: boolean;
+        from?: SVGSVGElement;
+        target: ElementRef;
+      }
+    | undefined;
   // Which drawn copy of the selected element the selection box follows (see primaryElement).
   let anchorIndex: number | undefined;
   let revealIn = 0;
@@ -134,8 +122,25 @@
 
   const adapter = $derived(enabled ? adapterFor(model.type) : undefined);
   const paletteItems = $derived(adapter && bound ? adapter.palette(bound.parsed) : []);
+  /** Ids of the selected nodes, when there are several. */
+  const group = $derived(
+    model.selected.length > 1 && model.selection.every((item) => item.kind === 'node')
+      ? model.nodeIds
+      : []
+  );
+  const groupDescription = $derived(
+    group.length > 1 && adapter?.describeMany && bound
+      ? adapter.describeMany(group, bound.parsed)
+      : null
+  );
   const description = $derived(
-    selection && adapter && bound ? adapter.describe(selection, bound.parsed, part) : null
+    groupDescription ??
+      (selection && adapter && bound ? adapter.describe(selection, bound.parsed, part) : null)
+  );
+  const connectAction = $derived(description?.actions.find((action) => action.connect));
+  const openAction = $derived(description?.actions.find((action) => action.id === openMenu));
+  const isEmpty = $derived(
+    paletteItems.length > 0 && bound !== null && !bound.svg.querySelector('[data-ve-kind]')
   );
 
   $effect(() => {
@@ -156,6 +161,24 @@
       }
       bound = { parsed, source, svg };
     });
+  });
+
+  // The pills above the canvas and node dragging use what the adapter can do.
+  $effect(() => {
+    const control = bound ? adapter?.direction?.(bound.parsed) : undefined;
+    const next =
+      control && !locked
+        ? { set: (value: FlowDirection) => void run(control.op(value)), value: control.value }
+        : null;
+    untrack(() => {
+      model.direction = next;
+    });
+  });
+  $effect(() => {
+    model.regroup = adapter?.dropInGroup && !locked ? regroup : undefined;
+    return () => {
+      model.regroup = undefined;
+    };
   });
 
   // ---------------------------------------------------------------------------
@@ -241,21 +264,43 @@
         Math.abs(a.width - b.width) <= 0.5 &&
         Math.abs(a.height - b.height) <= 0.5;
 
+  const overlaps = (a: Rect, b: Rect, gap = 4): boolean =>
+    a.left < b.left + b.width + gap &&
+    b.left < a.left + a.width + gap &&
+    a.top < b.top + b.height + gap &&
+    b.top < a.top + a.height + gap;
+
+  const unionRect = (rects: Rect[]): Rect | undefined => {
+    if (!rects.length) return;
+    const left = Math.min(...rects.map((rect) => rect.left));
+    const top = Math.min(...rects.map((rect) => rect.top));
+    return {
+      height: Math.max(...rects.map((rect) => rect.top + rect.height)) - top,
+      left,
+      top,
+      width: Math.max(...rects.map((rect) => rect.left + rect.width)) - left
+    };
+  };
+
+  const groupRect = (): Rect | undefined =>
+    unionRect(
+      model.graph.nodes
+        .filter((node) => group.includes(node.id))
+        .map((node) => relativeRect(node.elements[0]))
+    );
+
   /** Bring an element created by an edit into view when it landed outside the visible area. */
   const reveal = (target: ElementRef): void => {
     const rect = rectOf(target);
     const element = primaryElement(target);
     const viewport = model.camera.viewport();
     if (!rect || !layer || !viewport || !(element instanceof SVGGraphicsElement)) return;
-    const margin = { bottom: 56, left: 72, right: 32, top: 16 };
-    // The canvas tools grow with the selection and would hide what was just added under them.
-    const hidden = rect.top < covered.bottom + 8 && rect.left < covered.right + 8;
     if (
-      !hidden &&
-      rect.left >= margin.left &&
-      rect.top >= margin.top &&
-      rect.left + rect.width <= layer.clientWidth - margin.right &&
-      rect.top + rect.height <= layer.clientHeight - margin.bottom
+      !chrome.some((other) => overlaps(rect, other)) &&
+      rect.left >= 16 &&
+      rect.top >= 16 &&
+      rect.left + rect.width <= layer.clientWidth - 16 &&
+      rect.top + rect.height <= layer.clientHeight - 56
     )
       return;
     const bounds = elementBounds(element, viewport);
@@ -267,14 +312,67 @@
   const toolbarStyle = $derived.by(() => {
     const around = anchorBox ?? box;
     if (!around) return '';
-    const half = toolbarWidth / 2;
-    const center = around.left + around.width / 2;
-    const left = Math.max(half + 8, Math.min(center, layerSize.width - half - 8));
-    const above = around.top - 52;
-    const free = above >= 8 && (above >= covered.bottom + 4 || left - half >= covered.right + 4);
-    const top = free ? above : Math.min(around.top + around.height + 44, layerSize.height - 48);
-    return `left:${left}px;top:${top}px`;
+    const width = Math.min(toolbarWidth, layerSize.width - 16);
+    const left = Math.max(
+      8,
+      Math.min(around.left + around.width / 2 - width / 2, layerSize.width - width - 8)
+    );
+    const free = ([x, y]: number[]): boolean =>
+      x >= 8 &&
+      x + width <= layerSize.width - 8 &&
+      y >= 8 &&
+      y + 44 <= layerSize.height - 8 &&
+      ![...chrome, ...bends].some((other) =>
+        overlaps({ height: 44, left: x, top: y, width }, other)
+      );
+    const above = around.top - 60;
+    const below = around.top + around.height + 44;
+    const highest = Math.max(
+      8,
+      ...chrome.filter((r) => r.top < 80).map((r) => r.top + r.height + 8)
+    );
+    const middle = around.top + around.height / 2 - 22;
+    const [x, y] = [
+      [left, above],
+      [left, below],
+      // Next to a line that runs up and down, where its grips are above and below.
+      ...(bends.length
+        ? [
+            [around.left + around.width + 24, middle],
+            [around.left - width - 24, middle]
+          ]
+        : []),
+      [left, highest]
+    ].find((candidate) => free(candidate)) ?? [
+      left,
+      Math.max(8, Math.min(above, layerSize.height - 52))
+    ];
+    return `left:${x}px;top:${y}px;max-width:${layerSize.width - 16}px`;
   });
+
+  /** The open panel hangs below its button, or above it when there is more room. */
+  const placePanel = (): void => {
+    if (!layer || !toolbar || !panel || !openMenu) return;
+    const button = toolbar.querySelector(`[data-action="${openMenu}"]`);
+    if (!button) return;
+    const at = relativeRect(button);
+    const bar = relativeRect(toolbar);
+    const { offsetHeight: height, offsetWidth: width } = panel;
+    const below = bar.top + bar.height + 6;
+    const above = bar.top - height - 6;
+    const top =
+      below + height <= layer.clientHeight - 8
+        ? below
+        : above >= 8
+          ? above
+          : Math.max(8, layer.clientHeight - height - 8);
+    const left = Math.max(
+      8,
+      Math.min(at.left + at.width / 2 - width / 2, layer.clientWidth - width - 8)
+    );
+    if (Math.abs(left - panelAt.left) > 0.5 || Math.abs(top - panelAt.top) > 0.5)
+      panelAt = { left, top };
+  };
 
   const inputStyle = $derived.by(() => {
     if (!editing) return '';
@@ -283,10 +381,45 @@
     return `left:${rect.left + rect.width / 2 - width / 2}px;top:${rect.top + rect.height / 2 - 15}px;width:${width}px`;
   });
 
+  /** Puts a new element where it was dropped instead of where the layout put it. */
+  const placeAt = (target: ElementRef, at: Point): void => {
+    const element = elementsOf(target)
+      .map((found) => found.closest<SVGGElement>('[data-visual-node]'))
+      .find(Boolean);
+    const key = element?.dataset.visualNode;
+    const viewport = model.camera.viewport();
+    const view = model.camera.snapshot()?.bounds;
+    const frameRect = model.svg?.getBoundingClientRect();
+    if (!element || !key || !viewport || !view || !frameRect || !model.svg) return;
+    // The camera has just been set and reaches the drawing one frame later, so its own
+    // numbers are used instead of the matrix of the drawing.
+    const point = {
+      x: view.x + ((at.x - frameRect.left) / frameRect.width) * view.width,
+      y: view.y + ((at.y - frameRect.top) / frameRect.height) * view.height
+    };
+    const bounds = elementBounds(element, viewport);
+    const offset = model.layout.offsets[key] ?? { x: 0, y: 0 };
+    const layout: VisualLayout = {
+      ...model.layout,
+      mode: 'manual',
+      offsets: {
+        ...model.layout.offsets,
+        [key]: {
+          x: offset.x + point.x - bounds.x - bounds.width / 2,
+          y: offset.y + point.y - bounds.y - bounds.height / 2
+        }
+      }
+    };
+    applyVisualLayout(model.svg, layout);
+    model.settle(layout);
+  };
+
   const frame = (): void => {
     if (!layer) return;
+    if (layer.clientWidth !== layerSize.width || layer.clientHeight !== layerSize.height)
+      layerSize = { height: layer.clientHeight, width: layer.clientWidth };
     if (pending) {
-      const { editText, from, target } = pending;
+      const { at, editText, from, target } = pending;
       if (
         bound &&
         bound.svg !== from &&
@@ -294,46 +427,50 @@
         primaryElement(target)
       ) {
         pending = undefined;
+        if (at) placeAt(target, at);
         select(target);
         // Keep the canvas tools (fit, related, properties) on the same element.
-        model.select(
-          elementsOf(target)
-            .map((element) => element.closest<SVGElement>('[data-canvas-id]')?.dataset.canvasId)
-            .find(Boolean)
-        );
-        revealIn = 3;
+        model.select([...canvasIdsOf(target)][0]);
+        if (!at) revealIn = 3;
         if (editText) void tick().then(() => startEdit());
       } else if (Date.now() > pending.deadline) pending = undefined;
     }
 
-    if (!selection) return;
-    const next = rectOf(selection);
+    if (!selection && !groupDescription) return;
+    const next = selection ? rectOf(selection) : groupRect();
     if (!next) {
       if (box) box = null;
       return;
     }
-    if (revealIn > 0 && --revealIn === 0) reveal(selection);
-    if (editing) {
+    const bars = [
+      ...(layer.parentElement?.querySelectorAll<HTMLElement>('[data-canvas-chrome]') ?? [])
+    ]
+      .map(relativeRect)
+      .filter((rect) => rect.width > 0 && rect.height > 0);
+    if (bars.length !== chrome.length || bars.some((rect, index) => !sameRect(rect, chrome[index])))
+      chrome = bars;
+    const grips = [...(model.svg?.querySelectorAll('[data-edge-bend]') ?? [])].map((grip) =>
+      relativeRect(grip)
+    );
+    if (grips.length !== bends.length || grips.some((rect, i) => !sameRect(rect, bends[i])))
+      bends = grips;
+    if (selection && revealIn > 0 && --revealIn === 0) reveal(selection);
+    if (selection && editing) {
       // Follow the text being edited: the diagram may still be settling (re-layout, pan/zoom).
       const element = partElement(selection, editing.part);
       const rect = element ? relativeRect(element) : next;
       if (!sameRect(editing.rect, rect)) editing.rect = rect;
     }
     if (!sameRect(box, next)) box = next;
-    const line = /^(path|line)$/.test(primaryElement(selection)?.localName ?? '');
+    const line =
+      Boolean(selection) &&
+      /^(path|line)$/.test(primaryElement(selection as ElementRef)?.localName ?? '');
     if (outlined === line) outlined = !line;
     const anchor = description?.anchor ? (rectOf(description.anchor) ?? null) : null;
     if (!sameRect(anchorBox, anchor)) anchorBox = anchor;
-    if (layer.clientWidth !== layerSize.width || layer.clientHeight !== layerSize.height)
-      layerSize = { height: layer.clientHeight, width: layer.clientWidth };
-    if (toolbar && Math.abs(toolbar.offsetWidth - toolbarWidth) > 1)
-      toolbarWidth = toolbar.offsetWidth;
-    const tools = layer.parentElement?.querySelector('[data-canvas-tools]');
-    const toolsRect = tools ? relativeRect(tools) : undefined;
-    const bottom = toolsRect ? toolsRect.top + toolsRect.height : 0;
-    const right = toolsRect ? toolsRect.left + toolsRect.width : 0;
-    if (Math.abs(bottom - covered.bottom) > 1 || Math.abs(right - covered.right) > 1)
-      covered = { bottom, right };
+    if (toolbar && Math.abs(toolbar.scrollWidth + 2 - toolbarWidth) > 1)
+      toolbarWidth = toolbar.scrollWidth + 2;
+    placePanel();
   };
 
   // ---------------------------------------------------------------------------
@@ -428,6 +565,11 @@
       clearSelection();
       return;
     }
+    if (event.shiftKey) {
+      // The canvas model has just added or removed a node; one selection at a time is shown.
+      select();
+      return;
+    }
     const same = selection?.kind === target.kind && selection.id === target.id;
     const partName = partFromEvent(event, target.element);
     if (!same || partName !== part) select(target, partName, target.element);
@@ -438,7 +580,10 @@
   const onDoubleClick = (event: MouseEvent): void => {
     if (!adapter || locked || model.camera.isSpacePanning) return;
     const target = targetFromEvent(event);
-    if (!target) return;
+    if (!target) {
+      addAt(event);
+      return;
+    }
     select(target, partFromEvent(event, target.element), target.element);
     if (!description?.text) return;
     // Editing the text replaces "open the source" for elements that can be edited here.
@@ -456,8 +601,8 @@
       )
     );
     if (event.key === 'Escape') {
-      openMenu = null;
-      if (connecting) connecting = null;
+      if (openMenu) openMenu = null;
+      else if (connecting) connecting = null;
       else if (!typing) clearSelection();
       return;
     }
@@ -474,6 +619,24 @@
     } else if (event.key === 'Enter' && description.text && !target?.closest('button, a')) {
       event.preventDefault();
       startEdit();
+    } else if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
+      const id = { KeyD: 'duplicate', KeyG: 'group' }[event.code];
+      const action = id && description.actions.find((candidate) => candidate.id === id);
+      if (!action || !action.op) return;
+      event.preventDefault();
+      void run(action.op);
+    }
+  };
+
+  /** Double-clicking empty canvas adds the most common element there. */
+  const addAt = (event: MouseEvent): void => {
+    if (!isVisualLayoutSupported(model.type)) return;
+    for (const { op, picker } of paletteItems) {
+      const first = picker?.kind === 'shapes' ? picker.op('rect') : op;
+      if (!first) continue;
+      event.preventDefault();
+      void run(first, { at: { x: event.clientX, y: event.clientY } });
+      return;
     }
   };
 
@@ -481,62 +644,177 @@
   // Operations
   // ---------------------------------------------------------------------------
 
-  const run = async (op: EditOp | undefined): Promise<void> => {
-    if (!op || !adapter || !bound || busy) return;
-    openMenu = null;
+  const run = async (
+    op: EditOp | undefined,
+    options: { at?: Point; keepPanel?: boolean; layout?: VisualLayout } = {}
+  ): Promise<boolean> => {
+    if (!op || !adapter || !bound || busy) return false;
+    if (!options.keepPanel) openMenu = null;
     if (locked) {
       model.message = 'Fix the syntax error in the code to keep editing on the diagram.';
-      return;
+      return false;
     }
     // The drawing is about to be replaced; its elements no longer match the code.
-    if (bound.source !== model.code) return;
+    if (bound.source !== model.code) return false;
 
+    const { at } = options;
+    const over = at && adapter.insideGroup ? groupAt(at) : undefined;
     let result: EditResult;
     try {
-      result = adapter.apply(bound.source, bound.parsed, op);
+      result = adapter.apply(
+        bound.source,
+        bound.parsed,
+        over && adapter.insideGroup ? adapter.insideGroup(op, over) : op
+      );
     } catch (error) {
       if (!(error instanceof EditError)) console.error('Visual edit failed', error);
       model.message =
         error instanceof EditError
           ? error.message
           : 'Could not apply this change. Edit the code instead.';
-      return;
+      return false;
     }
 
     const from = bound.svg;
     if (result.edits.length) {
+      const visualLayout = result.resetLayout
+        ? emptyVisualLayout(model.layout.engine)
+        : result.rename
+          ? renameLayoutNode(model.layout, result.rename.from, result.rename.to)
+          : at && isVisualLayoutSupported(model.type)
+            ? // Placing something by hand means the rest should not be rearranged around it.
+              { ...model.layout, mode: 'manual' as const }
+            : options.layout;
       busy = true;
       const applied = await model
-        .editDocument({
-          code: applyEdits(bound.source, result.edits),
-          config: model.config,
-          ...(result.rename
-            ? {
-                visualLayout: renameLayoutNode(model.layout, result.rename.from, result.rename.to)
-              }
-            : {})
-        })
+        .editDocument(
+          {
+            code: applyEdits(bound.source, result.edits),
+            config: model.config,
+            ...(result.resetLayout ? { resetView: true } : {}),
+            ...(visualLayout ? { visualLayout } : {})
+          },
+          result.rename
+        )
         .finally(() => {
           busy = false;
         });
-      if (!applied) return;
+      if (!applied) return false;
       model.message = '';
     }
 
     if (result.select === null) clearSelection();
     else if (result.select) {
+      const { select: target } = result;
+      const same = selection?.id === target.id && selection.kind === target.kind;
+      // The same element stays selected while it is redrawn, so its toolbar does not flicker.
+      if (same && !result.editText) return true;
       select();
       pending = {
+        at,
         deadline: Date.now() + 4000,
         editText: Boolean(result.editText),
         from: result.edits.length ? from : undefined,
-        target: result.select
+        target
       };
     }
+    return true;
+  };
+
+  const groupAt = (at: Point): string | undefined =>
+    document
+      .elementsFromPoint(at.x, at.y)
+      .map((element) => element.closest<SVGElement>('[data-ve-kind="group"]')?.dataset.veId)
+      .find(Boolean);
+
+  /** Nodes were dragged into another group (or out of one): move them there in the code. */
+  const regroup = (keys: string[], target: string | null): boolean => {
+    if (!adapter?.dropInGroup || !bound || busy || bound.source !== model.code) return false;
+    const op = adapter.dropInGroup(keys, target, bound.parsed);
+    if (!op) return false;
+    const { svg } = bound;
+    const { layout } = model;
+    const offsets = Object.fromEntries(
+      Object.entries(layout.offsets).filter(([key]) => !keys.includes(key))
+    );
+    void run(op, { layout: { ...layout, offsets } }).then((moved) => {
+      if (!moved) applyVisualLayout(svg, layout);
+    });
+    return true;
+  };
+
+  // ---------------------------------------------------------------------------
+  // Drawing a connection
+  // ---------------------------------------------------------------------------
+
+  let linkDragged = false;
+
+  const startLink = (event: PointerEvent): void => {
+    const connect = connectAction?.connect;
+    const source = selection;
+    if (!connect || !source || !layer || event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    const connectNew = description?.connectNew;
+    const origin = layer.getBoundingClientRect();
+    const button = relativeRect(event.currentTarget as Element);
+    const from = { x: button.left + button.width / 2, y: button.top + button.height / 2 };
+    const start = { x: event.clientX, y: event.clientY };
+    linkDragged = false;
+    const targetAt = (at: PointerEvent): ElementRef | 'self' | undefined => {
+      for (const element of document.elementsFromPoint(at.clientX, at.clientY)) {
+        const tagged = element.closest<SVGElement>('[data-ve-kind]');
+        const { veId: id, veKind: kind } = tagged?.dataset ?? {};
+        if (id === undefined || !kind || !connect.kinds.includes(kind)) continue;
+        return id === source.id && kind === source.kind ? 'self' : { id, kind };
+      }
+      return undefined;
+    };
+    const move = (next: PointerEvent): void => {
+      if (!linkDragged && Math.hypot(next.clientX - start.x, next.clientY - start.y) < 6) return;
+      linkDragged = true;
+      const target = targetAt(next);
+      link = {
+        from,
+        over: target && target !== 'self' ? (rectOf(target) ?? null) : null,
+        to: { x: next.clientX - origin.left, y: next.clientY - origin.top }
+      };
+    };
+    const stop = (): void => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', stop);
+      window.removeEventListener('keydown', key, true);
+      link = null;
+    };
+    const up = (next: PointerEvent): void => {
+      stop();
+      if (!linkDragged) return;
+      const target = targetAt(next);
+      if (target === 'self') return;
+      const under = document.elementFromPoint(next.clientX, next.clientY);
+      if (target) void run(connect.op(target));
+      else if (connectNew && under && root?.contains(under))
+        void run(connectNew, { at: { x: next.clientX, y: next.clientY } });
+    };
+    const key = (next: KeyboardEvent): void => {
+      if (next.key !== 'Escape') return;
+      next.stopPropagation();
+      stop();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', stop);
+    window.addEventListener('keydown', key, true);
+  };
+
+  /** Pressing a side handle without dragging lets the other end be picked with a click. */
+  const pickTarget = (): void => {
+    if (!linkDragged && connectAction) onAction(connectAction);
+    linkDragged = false;
   };
 
   const onAction = (action: EditAction): void => {
-    if (action.menu) {
+    if (action.menu || action.panel) {
       openMenu = openMenu === action.id ? null : action.id;
       return;
     }
@@ -556,6 +834,9 @@
     }
     void run(action.op);
   };
+
+  const isStyling = (action: EditAction | undefined): boolean =>
+    /^(fill|border|text-color|presets)$/.test(action?.id ?? '');
 
   const showInCode = (): void => {
     if (description?.range && bound)
@@ -632,6 +913,47 @@
     };
   });
 
+  $effect(() => {
+    if (group.length > 1)
+      untrack(() => {
+        if (selection) select();
+      });
+    else if (!selection)
+      untrack(() => {
+        box = null;
+        openMenu = null;
+      });
+  });
+
+  const canvasIdsOf = (target: ElementRef): Set<string | undefined> =>
+    new Set(
+      elementsOf(target)
+        .map((element) => element.closest<SVGElement>('[data-canvas-id]')?.dataset.canvasId)
+        .filter(Boolean)
+    );
+
+  // Dragging, searching and keyboard navigation change the selection of the canvas; the tools
+  // follow it. Elements the canvas does not know, such as groups, keep their own selection.
+  $effect(() => {
+    const [id, ...others] = model.selected;
+    const current = bound;
+    untrack(() => {
+      if (pending || editing || others.length || !current || current.svg !== model.svg) return;
+      const known = selection ? canvasIdsOf(selection) : new Set<string>();
+      if (!id) {
+        if (known.size) clearSelection();
+        return;
+      }
+      if (known.has(id)) return;
+      const drawn = model.selection[0]?.elements[0];
+      const tagged =
+        drawn?.closest<SVGElement>('[data-ve-kind]') ??
+        drawn?.querySelector<SVGElement>('[data-ve-kind]');
+      const { veId, veKind } = tagged?.dataset ?? {};
+      if (tagged && veKind && veId !== undefined) select({ id: veId, kind: veKind }, null, tagged);
+    });
+  });
+
   // The selected element disappeared from the model (deleted here, in the code, or by a collaborator).
   $effect(() => {
     if (selection && bound && !description) untrack(clearSelection);
@@ -658,13 +980,27 @@
   });
 </script>
 
-{#snippet actionIcon(action: EditAction)}
-  {#if action.text}
-    <span class="px-0.5 text-[11px] font-bold">{action.text}</span>
-  {:else if action.icon}
-    {@const Icon = icons[action.icon]}
-    <Icon class="size-[18px]" />
-  {/if}
+{#snippet actionButton(action: EditAction)}
+  <button
+    class="canvas-button"
+    title={action.label}
+    aria-label={action.label}
+    data-action={action.id}
+    aria-pressed={action.active || connecting?.id === action.id ? true : undefined}
+    aria-haspopup={action.menu ? 'menu' : action.panel ? 'dialog' : undefined}
+    aria-expanded={action.menu || action.panel ? openMenu === action.id : undefined}
+    disabled={locked || action.disabled}
+    onclick={() => onAction(action)}>
+    {#if action.text}
+      <span class="px-0.5 text-[11px] font-bold">{action.text}</span>
+    {:else if action.icon}
+      <EditGlyph icon={action.icon} class="size-[18px]" />
+    {/if}
+  </button>
+{/snippet}
+
+{#snippet divider()}
+  <span class="mx-0.5 h-5 w-px shrink-0 bg-[var(--canvas-bar-border)]"></span>
 {/snippet}
 
 {#if adapter && bound}
@@ -673,92 +1009,160 @@
     data-visual-edit
     class="pointer-events-none absolute inset-0 z-20 overflow-hidden text-sm">
     {#if paletteItems.length && !model.presenting}
-      <div
-        class="pointer-events-auto absolute top-1/2 left-3 flex -translate-y-1/2 flex-col gap-0.5 rounded-lg border bg-background/95 p-1 shadow-md"
-        role="toolbar"
-        aria-label="Add to diagram">
-        {#each paletteItems as item (item.id)}
-          {@const Icon = icons[item.icon]}
-          <button
-            class="ve-button"
-            title={item.label}
-            aria-label={item.label}
-            disabled={locked}
-            onclick={() => run(item.op)}><Icon class="size-5" /></button>
-        {/each}
+      <InsertToolbar
+        items={paletteItems}
+        {layer}
+        disabled={locked}
+        onadd={(op, at) => run(op, { at })} />
+    {/if}
+
+    {#if isEmpty && !model.presenting}
+      <div class="absolute inset-0 grid place-items-center">
+        <div class="max-w-72 text-center">
+          <p class="font-medium">This diagram is empty</p>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Pick something from the toolbar on the left, or double-click the canvas.
+          </p>
+        </div>
       </div>
     {/if}
 
     {#if connecting}
       <div
-        class="absolute top-16 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-sky-600 px-3 py-1.5 text-xs whitespace-nowrap text-white shadow"
+        class="absolute top-16 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-[var(--canvas-select)] px-3 py-1.5 text-xs whitespace-nowrap text-white shadow"
         role="status">
         <ConnectIcon class="size-4" />{connecting.hint} · Esc to cancel
       </div>
     {/if}
 
+    {#if link}
+      <svg class="absolute inset-0 size-full" aria-hidden="true">
+        {#if link.over}
+          <rect
+            x={link.over.left - 4}
+            y={link.over.top - 4}
+            width={link.over.width + 8}
+            height={link.over.height + 8}
+            rx="8"
+            fill="none"
+            stroke="var(--canvas-select)"
+            stroke-width="2" />
+        {/if}
+        <line
+          x1={link.from.x}
+          y1={link.from.y}
+          x2={link.to.x}
+          y2={link.to.y}
+          stroke="var(--canvas-select)"
+          stroke-width="2"
+          stroke-dasharray="6 4" />
+        <circle cx={link.to.x} cy={link.to.y} r="4" fill="var(--canvas-select)" />
+      </svg>
+    {/if}
+
     {#if description && box && !model.presenting}
       <div
-        class={['absolute rounded border-2 border-sky-600', !outlined && 'hidden']}
-        style:left={`${box.left - 4}px`}
-        style:top={`${box.top - 4}px`}
-        style:width={`${box.width + 8}px`}
-        style:height={`${box.height + 8}px`}>
+        class={[
+          'absolute rounded-lg border-2 border-[var(--canvas-select)]',
+          groupDescription && 'border-dashed',
+          !outlined && 'hidden'
+        ]}
+        style:left={`${box.left - 5}px`}
+        style:top={`${box.top - 5}px`}
+        style:width={`${box.width + 10}px`}
+        style:height={`${box.height + 10}px`}>
       </div>
 
       {#if !editing}
-        <div
-          bind:this={toolbar}
-          class="pointer-events-auto absolute z-10 flex -translate-x-1/2 items-center gap-0.5 rounded-lg border bg-background p-1 whitespace-nowrap shadow-lg"
-          style={toolbarStyle}
-          role="toolbar"
-          aria-label={`${description.title} tools`}>
-          {#each description.actions as action (action.id)}
-            <div class="relative">
-              <button
-                class="ve-button"
-                title={action.label}
-                aria-label={action.label}
-                aria-pressed={action.active || connecting?.id === action.id ? true : undefined}
-                aria-haspopup={action.menu ? 'menu' : undefined}
-                aria-expanded={action.menu ? openMenu === action.id : undefined}
-                disabled={locked || action.disabled}
-                onclick={() => onAction(action)}>{@render actionIcon(action)}</button>
-              {#if action.menu && openMenu === action.id}
-                <div
-                  class="absolute top-full left-1/2 z-10 mt-1.5 min-w-44 -translate-x-1/2 rounded-lg border bg-background p-1 shadow-lg"
-                  role="menu">
-                  {#each action.menu as option (option.label)}
-                    <button
-                      class="flex w-full items-center justify-between gap-3 rounded px-2 py-1.5 text-left text-xs hover:bg-muted"
-                      role="menuitemradio"
-                      aria-checked={Boolean(option.active)}
-                      onclick={() => run(option.op)}
-                      >{option.label}{#if option.active}<CheckIcon
-                          class="size-4 text-sky-600" />{/if}</button>
-                  {/each}
-                </div>
+        {#if !link}
+          <div
+            bind:this={toolbar}
+            class="canvas-bar pointer-events-auto absolute z-10 flex items-center gap-0.5 overflow-x-auto p-1 whitespace-nowrap"
+            style={toolbarStyle}
+            role="toolbar"
+            aria-label={`${description.title} tools`}>
+            {#each description.actions as action, index (action.id)}
+              {@const previous = description.actions[index - 1]}
+              {#if action.id === 'delete' && description.range && onSourceSelect}
+                {@render divider()}
+                <button
+                  class="canvas-button"
+                  title="Show in code"
+                  aria-label="Show in code"
+                  onclick={showInCode}><CodeIcon class="size-[18px]" /></button>
+              {/if}
+              {#if index > 0 && (isStyling(action) !== isStyling(previous) || action.id === 'delete')}
+                {@render divider()}
+              {/if}
+              {@render actionButton(action)}
+            {/each}
+          </div>
+
+          {#if openAction && (openAction.menu || openAction.panel)}
+            <div
+              bind:this={panel}
+              class={[
+                'canvas-panel pointer-events-auto absolute z-20 max-h-[min(24rem,60vh)] overflow-y-auto',
+                openAction.menu ? 'min-w-44 p-1' : 'p-3',
+                openAction.panel && (openAction.panel.kind === 'shapes' ? 'w-72' : 'w-64')
+              ]}
+              style:left={`${panelAt.left}px`}
+              style:top={`${panelAt.top}px`}
+              role={openAction.menu ? 'menu' : 'dialog'}
+              aria-label={openAction.label}>
+              {#if openAction.menu}
+                {#each openAction.menu as option (option.label)}
+                  <button
+                    class="flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted"
+                    role="menuitemradio"
+                    aria-checked={Boolean(option.active)}
+                    onclick={() => run(option.op)}
+                    >{option.label}{#if option.active}<CheckIcon
+                        class="size-4 text-[var(--canvas-select)]" />{/if}</button>
+                {/each}
+              {:else if openAction.panel?.kind === 'shapes'}
+                {@const { op, value } = openAction.panel}
+                <ShapeGrid {value} onpick={(shape) => run(op(shape))} />
+              {:else if openAction.panel}
+                <h2 class="mb-3 text-xs font-semibold">{openAction.panel.title}</h2>
+                <StylePanel
+                  panel={openAction.panel}
+                  onop={(op) =>
+                    run(op, { keepPanel: LASTING_PANELS.has(openAction.panel?.kind ?? '') })} />
               {/if}
             </div>
-          {/each}
-          {#if description.range && onSourceSelect}
-            <span class="mx-0.5 h-5 w-px bg-border"></span>
-            <button
-              class="ve-button"
-              title="Show in code"
-              aria-label="Show in code"
-              onclick={showInCode}><CodeIcon class="size-[18px]" /></button>
           {/if}
-        </div>
+        {/if}
 
-        {#if description.quickAdd && !connecting && !locked}
-          <button
-            class="pointer-events-auto absolute grid size-6 -translate-x-1/2 place-items-center rounded-full bg-sky-600 text-white shadow hover:bg-sky-700"
-            style:left={`${box.left + box.width / 2}px`}
-            style:top={`${box.top + box.height + 8}px`}
-            title={description.quickAdd.label}
-            aria-label={description.quickAdd.label}
-            onclick={() => run(description.quickAdd?.op)}><AddIcon class="size-4" /></button>
+        {#if selection && !connecting && !locked && !openMenu}
+          {#if connectAction && outlined}
+            {#each ['left', 'right'] as side (side)}
+              <button
+                class="handle"
+                style:left={`${side === 'left' ? box.left - 14 : box.left + box.width + 14}px`}
+                style:top={`${box.top + box.height / 2}px`}
+                tabindex="-1"
+                title="Drag to another node to connect"
+                aria-label={`Connect from the ${side} side`}
+                onpointerdown={startLink}
+                onclick={pickTarget}></button>
+            {/each}
+          {/if}
+          {#if description.quickAdd}
+            <button
+              class="pointer-events-auto absolute grid size-7 -translate-x-1/2 touch-none place-items-center rounded-full bg-[var(--canvas-select)] text-white shadow-md hover:brightness-110"
+              style:left={`${box.left + box.width / 2}px`}
+              style:top={`${box.top + box.height + 10}px`}
+              title={connectAction
+                ? `${description.quickAdd.label} · drag to connect`
+                : description.quickAdd.label}
+              aria-label={description.quickAdd.label}
+              onpointerdown={startLink}
+              onclick={() => {
+                if (!linkDragged) void run(description.quickAdd?.op);
+                linkDragged = false;
+              }}><AddIcon class="size-5" /></button>
+          {/if}
         {/if}
       {/if}
     {/if}
@@ -767,7 +1171,7 @@
       <input
         bind:this={input}
         bind:value={editing.value}
-        class="pointer-events-auto absolute h-[30px] rounded border-2 border-sky-600 bg-background px-2 text-center text-sm text-foreground shadow-md outline-none"
+        class="pointer-events-auto absolute h-[30px] rounded border-2 border-[var(--canvas-select)] bg-background px-2 text-center text-sm text-foreground shadow-md outline-none"
         style={inputStyle}
         placeholder={editing.placeholder}
         aria-label={description ? `${description.title} text` : 'Text'}
@@ -788,22 +1192,24 @@
 {/if}
 
 <style>
-  .ve-button {
-    display: grid;
-    min-width: 1.875rem;
-    height: 1.875rem;
-    place-items: center;
-    border-radius: 0.375rem;
-    padding: 0 0.25rem;
+  .handle {
+    pointer-events: auto;
+    position: absolute;
+    width: 0.875rem;
+    height: 0.875rem;
+    transform: translate(-50%, -50%);
+    touch-action: none;
+    cursor: crosshair;
+    border: 2px solid var(--canvas-select);
+    border-radius: 9999px;
+    background: var(--background);
   }
-  .ve-button:hover:not(:disabled) {
-    background: var(--muted);
+  .handle::after {
+    position: absolute;
+    inset: -0.5rem;
+    content: '';
   }
-  .ve-button[aria-pressed='true'] {
-    background: color-mix(in srgb, #0284c7 16%, transparent);
-    color: #0369a1;
-  }
-  .ve-button:disabled {
-    opacity: 0.4;
+  .handle:hover {
+    background: var(--canvas-select);
   }
 </style>

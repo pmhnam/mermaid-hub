@@ -55,13 +55,21 @@ test('nested workspace sharing, collaboration, presence, versions, and restore',
     await ownerPage.getByRole('button', { name: 'Folder', exact: true }).click();
     await ownerPage.getByLabel('Folder name').fill('Insurance');
     await ownerPage.getByRole('button', { name: 'Create', exact: true }).click();
-    await expect(ownerPage.getByText('Insurance', { exact: true })).toBeVisible();
+    await expect(
+      ownerPage
+        .getByRole('navigation', { name: 'Workspace diagrams' })
+        .getByText('Insurance', { exact: true })
+    ).toBeVisible();
 
     await ownerPage.getByRole('button', { name: 'Folder', exact: true }).click();
     await ownerPage.getByLabel('Folder name').fill('Claims');
     await ownerPage.getByLabel('Parent folder').selectOption({ label: 'Insurance' });
     await ownerPage.getByRole('button', { name: 'Create', exact: true }).click();
-    await expect(ownerPage.getByText('Claims', { exact: true })).toBeVisible();
+    await expect(
+      ownerPage
+        .getByRole('navigation', { name: 'Workspace diagrams' })
+        .getByText('Claims', { exact: true })
+    ).toBeVisible();
 
     await ownerPage.getByRole('button', { name: 'Diagram', exact: true }).click();
     await ownerPage.getByLabel('Diagram title').fill('Claim Lifecycle');
@@ -97,8 +105,16 @@ test('nested workspace sharing, collaboration, presence, versions, and restore',
     await memberPage.getByRole('button', { name: 'Sign in' }).click();
     await expect(memberPage).toHaveURL(/\/workspace\/[\da-f-]+$/);
     await memberPage.goto(ownerWorkspaceUrl);
-    await expect(memberPage.getByText('Claims', { exact: true })).toBeVisible();
-    await expect(memberPage.getByText('Claim Lifecycle', { exact: true })).toBeVisible();
+    await expect(
+      memberPage
+        .getByRole('navigation', { name: 'Workspace diagrams' })
+        .getByText('Claims', { exact: true })
+    ).toBeVisible();
+    await expect(
+      memberPage
+        .getByRole('navigation', { name: 'Workspace diagrams' })
+        .getByText('Claim Lifecycle', { exact: true })
+    ).toBeVisible();
     await expect(memberPage.getByText('Insurance', { exact: true })).toHaveCount(0);
     await memberPage.goto(sharedDiagramUrl);
     await expect(memberPage.getByText('Live and synchronized')).toBeVisible({ timeout: 30_000 });
@@ -126,12 +142,13 @@ test('nested workspace sharing, collaboration, presence, versions, and restore',
       .locator('#container svg')
       .getByText(ownerMarker, { exact: true })
       .first()
-      .dblclick();
+      .click();
+    await ownerPage.getByRole('button', { name: 'Show in code', exact: true }).click();
     await expect(ownerPage.getByRole('button', { name: 'Hide code' })).toBeVisible();
-    await ownerPage.keyboard.press('Control+C');
+    await ownerPage.keyboard.press('ControlOrMeta+C');
     await expect
       .poll(() => ownerPage.evaluate(() => navigator.clipboard.readText()))
-      .toBe(`${ownerMarker} --> Shared`);
+      .toBe(ownerMarker);
     const sharedContent = `${versionContent}\n  Shared --> ${memberMarker}`;
     await replaceEditorText(memberPage, sharedContent);
     await expectEditorText(ownerPage, memberMarker);

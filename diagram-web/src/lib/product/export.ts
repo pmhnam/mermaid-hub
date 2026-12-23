@@ -2,6 +2,8 @@ import { render as renderMermaid } from '$lib/util/mermaid';
 import type { MermaidConfig } from 'mermaid';
 import { exportErSql } from '$/sql/mermaidSql';
 import type { SqlDialect } from '$/sql/types';
+import type { VisualLayout } from '$/visual/layout';
+import { drawingFromSvg } from './offscreenDrawing';
 
 export type DiagramExportFormat = 'png' | 'svg' | 'pdf' | 'mmd' | 'sql';
 
@@ -20,6 +22,8 @@ export interface DiagramExportOptions {
   sqlDialect?: SqlDialect;
   svgElement: SVGSVGElement;
   title: string;
+  /** Positions set by hand, for formats that draw the diagram again. */
+  visualLayout?: VisualLayout | null;
 }
 
 export interface DiagramExportResult {
@@ -105,7 +109,9 @@ export const serializeDiagramSvg = (
     `${dimensions.minX} ${dimensions.minY} ${dimensions.width} ${dimensions.height}`
   );
   clone.style.backgroundColor = color ?? 'transparent';
-  clone.querySelectorAll('.svg-pan-zoom_viewport').forEach((viewport) => {
+  // Pan and zoom are set both ways, and both would shift the exported drawing.
+  clone.querySelectorAll<SVGElement>('.svg-pan-zoom_viewport').forEach((viewport) => {
+    viewport.style.removeProperty('transform');
     viewport.removeAttribute('transform');
   });
 
@@ -338,7 +344,7 @@ export const exportDiagram = async (
     } catch {
       throw new Error('The current Mermaid configuration is not valid JSON.');
     }
-    const { svg } = await renderMermaid(
+    const { diagramType, svg } = await renderMermaid(
       {
         ...config,
         flowchart: { ...config.flowchart, htmlLabels: false },
@@ -347,12 +353,12 @@ export const exportDiagram = async (
       options.code,
       `export-${Date.now()}`
     );
-    const wrapper = document.createElement('div');
-    wrapper.innerHTML = svg;
-    const rendered = wrapper.querySelector('svg');
-    if (!(rendered instanceof SVGSVGElement)) {
-      throw new Error('This diagram contains HTML labels that cannot be copied as an image.');
-    }
+    const rendered = drawingFromSvg(svg, {
+      code: options.code,
+      config: options.config,
+      type: diagramType,
+      visualLayout: options.visualLayout
+    });
     replaceHtmlLabelsForRaster(rendered);
     rasterSvg = rendered;
   }
