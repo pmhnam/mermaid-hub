@@ -63,6 +63,8 @@ interface AtBlock {
   bodyEnd: number;
   bodyStart: number;
   end: number;
+  /** Height of the picture, and where that is written. */
+  height?: { end: number; start: number; value: number };
   image?: string;
   imageEnd?: number;
   imageStart?: number;
@@ -167,6 +169,7 @@ interface FlowNode {
   id: string;
   /** Address of the picture shown instead of a shape. */
   image?: string;
+  imageHeight?: number;
   label: string;
   refs: PlacedRef[];
   shape: string;
@@ -231,6 +234,7 @@ export type FlowchartOp =
   | { id: string; label: string; type: 'setNodeLabel' }
   | { id: string; shape: string; type: 'setNodeShape' }
   | { id: string; image: string; type: 'setNodeImage' }
+  | { height: number; id: string; type: 'setNodeImageHeight' }
   | { id: string; type: 'deleteNode' }
   | { from: string; to: string; type: 'addEdge' }
   | { index: number; label: string; type: 'setEdgeLabel' }
@@ -319,6 +323,10 @@ function parseShape(source: string, at: number, to: number): BracketDef | null {
   };
 }
 
+/** The same text with everything between quotes blanked, so offsets stay right. */
+const quotesBlanked = (text: string): string =>
+  text.replaceAll(/"[^"]*"|'[^']*'/g, (quoted) => ' '.repeat(quoted.length));
+
 function parseAtBlock(source: string, at: number, to: number): AtBlock | null {
   const close = scanBalanced(source, at + 1, to);
   if (close === -1) return null;
@@ -352,6 +360,11 @@ function parseAtBlock(source: string, at: number, to: number): AtBlock | null {
     block.imageStart = bodyStart + image.index + image[0].length - image[2].length;
     block.imageEnd = block.imageStart + image[2].length;
     block.image = image[2].replaceAll(/^["']|["']$/g, '');
+  }
+  const height = /(^|[,\s])h\s*:\s*(\d+(?:\.\d+)?)/.exec(quotesBlanked(body));
+  if (height) {
+    const end = bodyStart + height.index + height[0].length;
+    block.height = { end, start: end - height[2].length, value: Number(height[2]) };
   }
   return block;
 }
@@ -630,7 +643,10 @@ export function parse(source: string): FlowchartModel {
         for (const def of [ref.shape, ref.at]) {
           if (!def) continue;
           if (def.label !== null && def.label !== undefined) node.label = def.label;
-          if ('image' in def && def.image) node.image = def.image;
+          if ('image' in def && def.image) {
+            node.image = def.image;
+            node.imageHeight = def.height?.value;
+          }
           if (def.shape) {
             node.shape = def.shape;
             node.hasShape = true;
@@ -1100,7 +1116,8 @@ export function apply(source: string, model: FlowchartModel, op: FlowchartOp): E
       return {
         edits: addStatements(model, op.group ? getGroup(op.group) : undefined, [statement]),
         select: { kind: 'node', id },
-        editText: !UNLABELLED_SHAPES.has(op.shape ?? '')
+        // A new picture is a sample: changing the picture comes before naming it.
+        editText: !op.image && !UNLABELLED_SHAPES.has(op.shape ?? '')
       };
     }
 
@@ -1208,6 +1225,26 @@ export function apply(source: string, model: FlowchartModel, op: FlowchartOp): E
       if (block?.imageStart === undefined || block.imageEnd === undefined)
         throw new EditError('This node has no picture.');
       return { edits: [{ start: block.imageStart, end: block.imageEnd, text: `"${op.image}"` }] };
+    }
+
+    case 'setNodeImageHeight': {
+      const block = getNode(op.id).refs.findLast((ref) => ref.at?.image)?.at;
+      if (!block) throw new EditError('This node has no picture.');
+      if (!Number.isFinite(op.height) || op.height < 16 || op.height > 2000)
+        throw new EditError('Enter a height between 16 and 2000.');
+      const height = String(Math.round(op.height));
+      const written = source.slice(block.bodyStart, block.bodyEnd);
+      const body = quotesBlanked(written);
+      const kept = /(^|[,\s])constraint\s*:/.test(body) ? '' : ', constraint: "on"';
+      const end = block.bodyStart + written.trimEnd().length;
+      return {
+        edits: block.height
+          ? [
+              { end: block.height.end, start: block.height.start, text: height },
+              ...(kept ? [{ end, start: end, text: kept }] : [])
+            ]
+          : [{ end, start: end, text: `, h: ${height}${kept}` }]
+      };
     }
 
     case 'setNodeStyle': {
@@ -1548,6 +1585,32 @@ const stylingFor = (model: FlowchartModel, ids: string[]): EditAction<FlowchartO
     type: 'setNodeStyle'
   }));
 
+const pictureActions = (node: FlowNode, image: string): EditAction<FlowchartOp>[] => [
+  {
+    icon: 'image',
+    id: 'image',
+    label: 'Change image',
+    panel: {
+      kind: 'image',
+      op: (next) => ({ id: node.id, image: next, type: 'setNodeImage' }),
+      title: 'Change image',
+      value: image
+    }
+  },
+  {
+    icon: 'size',
+    id: 'size',
+    label: 'Picture size',
+    panel: {
+      kind: 'size',
+      op: (height) => ({ height, id: node.id, type: 'setNodeImageHeight' }),
+      title: 'Picture size',
+      value: node.imageHeight
+    }
+  },
+  { editText: true, icon: 'text', id: 'caption', label: 'Edit caption' }
+];
+
 const ARROW_OPTIONS: { id: ArrowKind; label: string }[] = [
   { id: 'arrow', label: 'Arrow' },
   { id: 'arrow-both', label: 'Arrow, both ends' },
@@ -1608,30 +1671,29 @@ export function describe(
     const first = node.refs[0];
     return {
       actions: [
-        node.image
-          ? {
-              id: 'image',
-              icon: 'image',
-              label: 'Change image',
-              panel: {
-                kind: 'image',
-                op: (image) => ({ type: 'setNodeImage', id: node.id, image }),
-                title: 'Change image',
-                value: node.image
+        ...(node.image
+          ? pictureActions(node, node.image)
+          : [
+              {
+                id: 'shape',
+                icon: 'shape' as const,
+                label: 'Change shape',
+                panel: {
+                  kind: 'shapes' as const,
+                  op: (shape: string): FlowchartOp => ({
+                    type: 'setNodeShape',
+                    id: node.id,
+                    shape
+                  }),
+                  title: 'Change shape',
+                  value: node.shape
+                }
               }
-            }
-          : {
-              id: 'shape',
-              icon: 'shape',
-              label: 'Change shape',
-              panel: {
-                kind: 'shapes',
-                op: (shape) => ({ type: 'setNodeShape', id: node.id, shape }),
-                title: 'Change shape',
-                value: node.shape
-              }
-            },
-        ...stylingFor(model, [node.id]),
+            ]),
+        // A picture covers its background.
+        ...stylingFor(model, [node.id]).filter(
+          ({ id }) => !node.image || id === 'border' || id === 'text-color'
+        ),
         {
           id: 'connect',
           icon: 'connect',
@@ -1743,6 +1805,7 @@ export function describe(
           menu: ARROW_OPTIONS.map((option) => ({
             label: option.label,
             active: look.arrow === option.id,
+            drawing: option.id,
             op: { type: 'setEdgeLook', index: edge.index, arrow: option.id }
           }))
         },
@@ -1753,6 +1816,7 @@ export function describe(
           menu: LINE_OPTIONS.map((option) => ({
             label: option.label,
             active: look.line === option.id,
+            drawing: option.id,
             op: { type: 'setEdgeLook', index: edge.index, line: option.id }
           }))
         },

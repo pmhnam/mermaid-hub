@@ -312,6 +312,7 @@
     oncomments={() => {
       commentTarget = undefined;
       commentsOpen = !commentsOpen;
+      if (commentsOpen) historyOpen = false;
     }}
     ondelete={() => void workspace.remove('diagram', diagramId)}
     onduplicate={duplicate}
@@ -319,7 +320,11 @@
     onhistory={() => {
       historyOpen = !historyOpen;
       // Collaborators and MCP clients add versions while this page is open.
-      if (historyOpen) void loadVersions();
+      if (historyOpen) {
+        commentsOpen = false;
+        actionMessage = '';
+        void loadVersions();
+      }
     }}
     onmove={() => workspace.manage('diagram', diagramId)}
     onrename={rename}
@@ -339,20 +344,6 @@
       {error || collaborationError || renameError}
     </div>
   {/if}
-
-  <VersionPanel
-    bind:open={historyOpen}
-    {versions}
-    selected={selectedVersion}
-    loading={versionsLoading}
-    bind:message={versionMessage}
-    feedback={actionMessage}
-    canSave={role !== 'viewer'}
-    canRestore={role === 'owner'}
-    diff={versionDiff}
-    onSelect={selectVersion}
-    onSave={createVersion}
-    onRestore={restoreVersion} />
 
   {#snippet editorPanel()}
     <section
@@ -386,6 +377,7 @@
         onComment={(target) => {
           commentTarget = target;
           commentsOpen = true;
+          historyOpen = false;
         }}
         onSourceSelect={selectSource}
         onDocumentChange={(before, after) => {
@@ -459,6 +451,19 @@
         bind:open={commentsOpen}
         bind:target={commentTarget}
         owner={role === 'owner'} />
+      <VersionPanel
+        bind:open={historyOpen}
+        {versions}
+        selected={selectedVersion}
+        loading={versionsLoading}
+        bind:message={versionMessage}
+        feedback={actionMessage}
+        canSave={role !== 'viewer'}
+        canRestore={role === 'owner'}
+        diff={versionDiff}
+        onSelect={selectVersion}
+        onSave={createVersion}
+        onRestore={restoreVersion} />
     </div>
   {/if}
 </div>
@@ -471,6 +476,7 @@
   code={currentContent}
   config={currentConfig}
   getSvgElement={() => previewElement?.querySelector('#container svg') ?? null}
+  onshare={role === 'owner' ? () => (shareOpen = true) : undefined}
   bind:open={exportOpen}
   svgElement={exportSvgElement}
   {title}

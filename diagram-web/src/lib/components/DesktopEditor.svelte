@@ -25,12 +25,11 @@
   let handledInsertionId = -1;
   let collaborationBindings: MonacoBinding[] = [];
   let editorOptions = {
-    minimap: {
-      enabled: false
-    },
-    overviewRulerLanes: 0,
     glyphMargin: true,
-    lineNumbersMinChars: 4
+    lineNumbersMinChars: 4,
+    minimap: { enabled: false },
+    overviewRulerLanes: 0,
+    scrollbar: { horizontalScrollbarSize: 6, useShadows: false, verticalScrollbarSize: 6 }
   } satisfies monaco.editor.IStandaloneEditorConstructionOptions;
   let currentText = '';
   let isUpdatingFromState = false;

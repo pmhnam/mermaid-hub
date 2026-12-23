@@ -34,7 +34,7 @@ test('preserves the rendered canvas on editor toggle and supports themes, versio
   await expect(svg).toBeVisible();
   const viewport = svg.locator('.svg-pan-zoom_viewport');
   const fitted = await viewport.getAttribute('transform');
-  await page.getByTitle('Zoom in', { exact: true }).click();
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
   // The new position is drawn one frame after the click.
   await expect(viewport).not.toHaveAttribute('transform', fitted ?? '');
   const id = await svg.getAttribute('id');
@@ -52,7 +52,7 @@ test('preserves the rendered canvas on editor toggle and supports themes, versio
   await expect(page.locator('html')).toHaveClass(/dark/);
   await page.getByRole('button', { name: 'Share', exact: true }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText('Public link', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Public link access', { exact: true })).toBeVisible();
   const darkColor = await dialog
     .locator('section')
     .first()
@@ -124,8 +124,8 @@ test('preserves the rendered canvas on editor toggle and supports themes, versio
   const lightDiagramId = await svg.getAttribute('id');
   await page.getByRole('button', { name: 'Versions', exact: true }).click();
   await page.getByLabel('Version note', { exact: true }).fill('Canvas checkpoint');
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-  await dialog.getByRole('button', { name: /Canvas checkpoint/ }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: /Canvas checkpoint/ }).click();
   await expect(dialog.getByText(/Version \d+ preview and diff/)).toBeVisible();
   await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('versions.png') });
   await dialog.getByRole('button', { name: 'Diagram preview', exact: true }).click();

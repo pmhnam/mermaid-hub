@@ -261,7 +261,8 @@ export const styleActions = <O extends EditOp>(
   lines: ScannedLine[],
   headerIndex: number,
   ids: string[],
-  op: (patch: StylePatch) => O
+  op: (patch: StylePatch) => O,
+  { onlyColors = false } = {}
 ): EditAction<O>[] => {
   if (!ids.every((id) => canStyle(id))) return [];
   const styles = ids.map((id) => readStyle(lines, headerIndex, id));
@@ -276,19 +277,19 @@ export const styleActions = <O extends EditOp>(
       icon: 'fill',
       id: 'fill',
       label: 'Fill color',
-      panel: { kind: 'color', op, property: 'fill', style, title: 'Fill color' }
+      panel: { kind: 'color', op, property: 'fill', style, title: 'Background color' }
     },
     {
       icon: 'border',
       id: 'border',
       label: 'Border',
-      panel: { kind: 'border', op, style, title: 'Border' }
+      panel: { kind: 'border', onlyColors, op, style, title: 'Border' }
     },
     {
       icon: 'textColor',
       id: 'text-color',
-      label: 'Text color',
-      panel: { kind: 'color', op, property: 'color', style, title: 'Text color' }
+      label: onlyColors ? 'Text color' : 'Text style',
+      panel: { kind: 'text', onlyColors, op, style, title: 'Text style' }
     },
     {
       icon: 'brush',

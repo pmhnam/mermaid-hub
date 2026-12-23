@@ -49,8 +49,10 @@ test('public links support view, edit, export, and immediate revocation', async 
     await expect(ownerPage.getByText('Live and synchronized')).toBeVisible({ timeout: 30_000 });
 
     await ownerPage.getByRole('button', { name: 'Share' }).click();
-    await expect(ownerPage.getByRole('heading', { name: 'Share diagram' })).toBeVisible();
-    await ownerPage.getByRole('button', { name: 'Create link' }).click();
+    await expect(ownerPage.getByRole('heading', { name: /^Share “/ })).toBeVisible();
+    const access = ownerPage.getByLabel('Public link access');
+    await expect(access).toHaveValue('none');
+    await access.selectOption('public_read');
     await expect(ownerPage.getByText('Public link created.')).toBeVisible();
     const publicUrl = await ownerPage.getByLabel('Public diagram link').inputValue();
     expect(publicUrl).toMatch(/\/share#[\w.-]+$/);
@@ -68,7 +70,7 @@ test('public links support view, edit, export, and immediate revocation', async 
 
     await guestPage.getByRole('button', { name: 'Export' }).click();
     await expect(guestPage.getByRole('heading', { name: 'Export diagram' })).toBeVisible();
-    await guestPage.getByText('black', { exact: true }).click();
+    await guestPage.getByTitle('Black', { exact: true }).click();
     await guestPage.getByRole('button', { name: 'Copy PNG' }).click();
     await expect(guestPage.getByRole('button', { name: 'Copied PNG' })).toBeVisible();
     expect(
@@ -78,19 +80,21 @@ test('public links support view, edit, export, and immediate revocation', async 
     ).toBe('image/png');
     await guestPage.getByText('MMD', { exact: true }).click();
     const downloadPromise = guestPage.waitForEvent('download');
-    await guestPage.getByRole('button', { name: 'Download MMD' }).click();
+    await guestPage.getByRole('dialog').getByRole('button', { name: 'Export' }).click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toBe('public-architecture.mmd');
     await guestPage.getByRole('button', { name: 'Cancel' }).click();
+    await expect(guestPage.getByRole('dialog')).toHaveCount(0);
 
     await guestPage.getByRole('button', { name: 'Export' }).click();
     await guestPage.getByText('SVG', { exact: true }).click();
     const svgDownloadPromise = guestPage.waitForEvent('download');
-    await guestPage.getByRole('button', { name: 'Download SVG' }).click();
+    await guestPage.getByRole('dialog').getByRole('button', { name: 'Export' }).click();
     expect((await svgDownloadPromise).suggestedFilename()).toBe('public-architecture.svg');
     await guestPage.getByRole('button', { name: 'Cancel' }).click();
+    await expect(guestPage.getByRole('dialog')).toHaveCount(0);
 
-    await ownerPage.getByText('Can edit', { exact: true }).click();
+    await access.selectOption('public_edit');
     await expect(ownerPage.getByText('Public link updated.')).toBeVisible();
     await expect(guestPage.getByText('Public edit link, live and synchronized')).toBeVisible();
     await guestPage.getByRole('button', { name: 'Config' }).click();
@@ -109,7 +113,7 @@ test('public links support view, edit, export, and immediate revocation', async 
 
     ownerPage.once('dialog', (dialog) => dialog.accept());
     await ownerPage.getByRole('button', { name: 'Share' }).click();
-    await ownerPage.getByRole('button', { name: 'Turn off' }).click();
+    await access.selectOption('none');
     await expect(ownerPage.getByText('Public access turned off.')).toBeVisible();
     await expect(guestPage.getByText(/Retrying automatically/)).toBeVisible();
 

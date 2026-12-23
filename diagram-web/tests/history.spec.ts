@@ -56,15 +56,22 @@ test.describe('History', () => {
     await page.getByRole('button', { name: 'Restore this version' }).first().click();
     await expect(page.locator('#view')).toContainText('Halloween');
 
-    // Switching to the Timeline tab shows the auto entries only.
+    // Switching to the Timeline tab shows the auto entries only, with the diagram that was
+    // replaced on top: restoring keeps it, so nothing is lost.
     await page.getByRole('tab', { name: 'Timeline' }).click();
-    await expect(page.locator('#historyList li')).toHaveCount(2);
+    await expect(page.locator('#historyList li')).toHaveCount(3);
     await expect(page.locator('#historyList')).toContainText('barking-dog');
     await expect(page.locator('#historyList')).toContainText('needy-mosquito');
     await expect(page.locator('#historyList')).not.toContainText('hollow-art');
 
-    await page.getByRole('button', { name: 'Restore this version' }).first().click();
+    const restore = (position: number) =>
+      page.getByRole('button', { name: 'Restore this version' }).nth(position).click();
+    await restore(1);
     await expect(page.locator('#view')).toContainText('NewYear');
+    // The replaced diagrams are Halloween and, before that, the one the page started with.
+    await expect(page.locator('#historyList li')).toHaveCount(4);
+    await restore(1);
+    await expect(page.locator('#view')).toContainText('Christmas');
   });
 
   test('each entry has a copyable link that opens it in a new tab', async ({ page }) => {

@@ -4,17 +4,16 @@
    * layout puts it; dragging one onto the canvas puts it where it is dropped.
    */
   import type { EditIcon, EditOp, PaletteItem } from '$/visual/edit/types';
+  import { samplePicture } from '$/visual/pictures';
   import { onDestroy } from 'svelte';
   import EditGlyph from './EditGlyph.svelte';
   import IconGrid from './IconGrid.svelte';
-  import ImagePicker from './ImagePicker.svelte';
   import ShapeGrid from './ShapeGrid.svelte';
   import ShapeIcon from './ShapeIcon.svelte';
 
   type Picker = NonNullable<PaletteItem['picker']>;
   type ShapePicker = Extract<Picker, { kind: 'shapes' }>;
   type IconPicker = Extract<Picker, { kind: 'icons' }>;
-  type PicturePicker = Extract<Picker, { kind: 'image' }>;
   interface Preview {
     className?: string;
     icon?: EditIcon;
@@ -41,6 +40,10 @@
   let release: (() => void) | undefined;
 
   const open = $derived(items.find((item) => item.id === openId));
+
+  /** What pressing the button adds at once; a picture starts as a sample, to be changed on the canvas. */
+  const directOp = ({ op, picker }: PaletteItem): EditOp | undefined =>
+    picker?.kind === 'image' ? picker.op(samplePicture()) : op;
 
   const add = (op: EditOp | undefined): void => {
     openId = null;
@@ -101,35 +104,39 @@
 
 <div bind:this={toolbar} data-canvas-chrome class="absolute top-1/2 left-3 -translate-y-1/2">
   <div
-    class="canvas-bar palette pointer-events-auto flex flex-col p-1"
+    class="canvas-bar canvas-rail pointer-events-auto"
     role="toolbar"
     aria-orientation="vertical"
     aria-label="Add to diagram">
     {#each items as item (item.id)}
+      {@const direct = directOp(item)}
       <button
-        class="canvas-button"
-        class:cursor-grab={item.op}
-        title={item.label}
+        class={['canvas-button canvas-tip', direct && 'cursor-grab']}
+        data-tip={item.caption ?? item.label.replace(/^Add /, '')}
         aria-label={item.label}
-        aria-haspopup={item.picker ? 'dialog' : undefined}
-        aria-expanded={item.picker ? openId === item.id : undefined}
+        aria-haspopup={direct ? undefined : 'dialog'}
+        aria-expanded={direct ? undefined : openId === item.id}
         {disabled}
         onpointerdown={(event) => {
-          if (item.op) grab(event, () => item.op, { icon: item.icon });
+          if (direct) grab(event, () => direct, { icon: item.icon });
         }}
         onclick={() => {
-          if (item.picker) openId = openId === item.id ? null : item.id;
-          else add(item.op);
+          if (direct) add(direct);
+          else openId = openId === item.id ? null : item.id;
         }}>
-        <EditGlyph icon={item.icon} class="size-[22px]" />
-        <span class="caption">{item.caption ?? item.label.replace(/^Add /, '')}</span>
+        <EditGlyph icon={item.icon} class="size-[23px]" />
       </button>
     {/each}
   </div>
 
   {#if open?.picker}
     <div
-      class="canvas-panel pointer-events-auto absolute top-1/2 left-full ml-2 max-h-[min(30rem,75cqh)] w-72 max-w-[calc(100vw-6rem)] -translate-y-1/2 overflow-y-auto p-3"
+      class={[
+        'canvas-panel pointer-events-auto absolute top-1/2 left-full ml-2 -translate-y-1/2',
+        open.picker.kind === 'shapes'
+          ? 'thin-scroll max-h-[calc(100cqh-8.5rem)] w-[16.75rem] overflow-y-auto px-3 py-4'
+          : 'flex max-h-[min(24.5rem,calc(100cqh-8.5rem))] w-[22.75rem] max-w-[calc(100cqw-5rem)] flex-col p-4'
+      ]}
       role="dialog"
       aria-label={open.label}>
       {#if open.picker.kind === 'shapes'}
@@ -137,20 +144,12 @@
         <ShapeGrid
           onpick={(shape) => add(picker.op(shape))}
           ongrab={(event, shape) => grab(event, () => picker.op(shape), { shape })} />
-      {:else if open.picker.kind === 'image'}
-        {@const picker = open.picker as PicturePicker}
-        <ImagePicker onpick={(url) => add(picker.op(url))} />
-      {:else}
+      {:else if open.picker.kind === 'icons'}
         {@const picker = open.picker as IconPicker}
         <IconGrid
           onpick={(icon) => add(picker.op(icon.code, icon.label))}
           ongrab={(event, icon) =>
             grab(event, () => picker.op(icon.code, icon.label), { className: icon.className })} />
-      {/if}
-      {#if open.picker.kind !== 'image'}
-        <p class="mt-2 border-t pt-2 text-center text-[11px] text-muted-foreground">
-          Click to add, or drag onto the canvas
-        </p>
       {/if}
     </div>
   {/if}
@@ -166,44 +165,3 @@
     {:else if ghost.icon}<EditGlyph icon={ghost.icon} class="size-5" />{/if}
   </div>
 {/if}
-
-<style>
-  .palette .canvas-button {
-    width: 2.625rem;
-    height: 2.75rem;
-  }
-  .caption {
-    display: none;
-  }
-  /* Large cards with their name, where there is room for them. */
-  @container (min-width: 62rem) and (min-height: 38rem) {
-    .palette {
-      gap: 0.375rem;
-      border-radius: 1rem;
-      padding: 0.375rem;
-    }
-    .palette .canvas-button {
-      flex-direction: column;
-      gap: 0.625rem;
-      border: 1px solid var(--canvas-bar-border);
-      border-radius: 0.75rem;
-      width: 5rem;
-      height: 5rem;
-    }
-    .caption {
-      display: block;
-      max-width: 100%;
-      overflow: hidden;
-      color: var(--muted-foreground);
-      font-size: 0.75rem;
-      line-height: 1rem;
-      text-overflow: ellipsis;
-    }
-  }
-  @container (max-width: 40rem) or (max-height: 26rem) {
-    .palette .canvas-button {
-      width: 2.125rem;
-      height: 2.125rem;
-    }
-  }
-</style>

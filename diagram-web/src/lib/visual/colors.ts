@@ -5,9 +5,8 @@ import type { StylePatch } from './edit/types';
 export const SWATCHES: { label: string; value: string }[] = [
   { label: 'Black', value: '#000000' },
   { label: 'Charcoal', value: '#444444' },
-  { label: 'Slate', value: '#64748b' },
-  { label: 'Gray', value: '#999999' },
-  { label: 'Light gray', value: '#e2e8f0' },
+  { label: 'Dark gray', value: '#666666' },
+  { label: 'Gray', value: '#777777' },
   { label: 'White', value: '#ffffff' },
   { label: 'Red', value: '#d50000' },
   { label: 'Orange', value: '#ff6d00' },
@@ -20,7 +19,11 @@ export const SWATCHES: { label: string; value: string }[] = [
   { label: 'Light yellow', value: '#fff9c4' },
   { label: 'Light green', value: '#c8e6c9' },
   { label: 'Light blue', value: '#bbdefb' },
-  { label: 'Light purple', value: '#e1bee7' }
+  { label: 'Light purple', value: '#e1bee7' },
+  { label: 'Light gray', value: '#cccccc' },
+  { label: 'Off-white', value: '#f9f9ff' },
+  { label: 'Ink', value: '#28253d' },
+  { label: 'Lavender gray', value: '#bbbbce' }
 ];
 
 export interface StylePreset {
@@ -29,12 +32,12 @@ export interface StylePreset {
 }
 
 export const STYLE_PRESETS: StylePreset[] = [
-  { label: 'Aqua', patch: { color: '#1f6f60', fill: '#dcfaf3', stroke: '#3fcfae' } },
-  { label: 'Sky', patch: { color: '#1f4e8c', fill: '#e0edff', stroke: '#4a90e2' } },
-  { label: 'Rose', patch: { color: '#9b2346', fill: '#ffe1e8', stroke: '#f0708f' } },
-  { label: 'Peach', patch: { color: '#8a4b16', fill: '#ffecd9', stroke: '#f5a15b' } },
-  { label: 'Pine', patch: { color: '#ffffff', fill: '#1f5c42', stroke: '#123b2a' } },
-  { label: 'Ash', patch: { color: '#1f2937', fill: '#eef0f3', stroke: '#8b95a5' } }
+  { label: 'Aqua', patch: { color: '#2b6f61', fill: '#defff8', stroke: '#46edc8' } },
+  { label: 'Sky', patch: { color: '#374d7c', fill: '#e2ebff', stroke: '#374d7c' } },
+  { label: 'Rose', patch: { color: '#8e2236', fill: '#ffdfe5', stroke: '#ff5978' } },
+  { label: 'Peach', patch: { color: '#805424', fill: '#ffefdb', stroke: '#fbb35a' } },
+  { label: 'Pine', patch: { color: '#ffffff', fill: '#27654a', stroke: '#254336' } },
+  { label: 'Ash', patch: { color: '#000000', fill: '#eeeeee', stroke: '#999999' } }
 ];
 
 export interface BorderStyle {
@@ -65,6 +68,12 @@ export const currentBorder = (style: Record<string, string>): string | undefined
       option.width === style['stroke-width'] &&
       Boolean(option.dash) === (style['stroke-dasharray'] !== undefined)
   )?.id;
+
+export const FONT_SIZES: { id: string; label: string; value: string | null }[] = [
+  { id: 'small', label: 'Small', value: '12px' },
+  { id: 'medium', label: 'Medium', value: null },
+  { id: 'large', label: 'Large', value: '22px' }
+];
 
 const HEX = /^#(?:[\da-f]{3}|[\da-f]{6})$/i;
 

@@ -1,18 +1,25 @@
 <script lang="ts">
   import { base } from '$app/paths';
-  import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { Input } from '$lib/components/ui/input';
   import { ApiError } from '$lib/product/api';
   import { auth } from '$lib/product/auth.svelte';
+  import { presenceInitials } from '$lib/product/collaboration/presence';
   import type { Diagram, PublicLink, PublicLinkMode, ResourceMember } from '$lib/product/types';
-  import CopyIcon from '~icons/material-symbols/content-copy-outline-rounded';
+  import RemoveIcon from '~icons/material-symbols/close-rounded';
+  import PersonIcon from '~icons/material-symbols/person-add-outline-rounded';
+  import PublicIcon from '~icons/material-symbols/public';
+  import PrivateIcon from '~icons/material-symbols/public-off';
   import RefreshIcon from '~icons/material-symbols/refresh-rounded';
 
   interface Props {
     diagram: Diagram;
     open: boolean;
   }
+
+  /** The owner has no role to change. */
+  type Person = Pick<ResourceMember, 'displayName' | 'email' | 'userId'> & {
+    role?: ResourceMember['role'];
+  };
 
   let { diagram, open = $bindable() }: Props = $props();
   let memberEmail = $state('');
@@ -21,7 +28,6 @@
   let membersLoading = $state(false);
   let pendingMemberId = $state<string | null>(null);
   let publicLink = $state<PublicLink | null>(null);
-  let publicMode = $state<PublicLinkMode>('public_read');
   let publicLoading = $state(false);
   let initializedFor = $state('');
   let message = $state('');
@@ -31,6 +37,20 @@
       ? `${window.location.origin}${base}/share#${publicLink.shareToken}`
       : ''
   );
+
+  /** The owner, who is the one looking at this, and everyone invited. */
+  const people = $derived<Person[]>([
+    ...(auth.current.user
+      ? [
+          {
+            displayName: auth.current.user.displayName,
+            email: auth.current.user.email,
+            userId: auth.current.user.id
+          }
+        ]
+      : []),
+    ...members.filter((member) => member.userId !== auth.current.user?.id)
+  ]);
 
   const setMessage = (value: string, isError = false): void => {
     message = value;
@@ -54,7 +74,6 @@
     publicLoading = true;
     try {
       publicLink = await auth.api.getPublicLink(diagram.id);
-      publicMode = publicLink.mode;
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 404) publicLink = null;
       else {
@@ -95,10 +114,7 @@
     }
   };
 
-  const updateMemberRole = async (
-    member: ResourceMember,
-    nextRole: 'editor' | 'viewer'
-  ): Promise<void> => {
+  const updateMemberRole = async (member: Person, nextRole: 'editor' | 'viewer'): Promise<void> => {
     if (member.role === nextRole) return;
     pendingMemberId = member.userId;
     setMessage('');
@@ -117,7 +133,7 @@
     }
   };
 
-  const removeMember = async (member: ResourceMember): Promise<void> => {
+  const removeMember = async (member: Person): Promise<void> => {
     if (!confirm(`Remove access for ${member.displayName} (${member.email})?`)) return;
     pendingMemberId = member.userId;
     setMessage('');
@@ -138,14 +154,12 @@
     setMessage('');
     try {
       publicLink = await auth.api.upsertPublicLink(diagram.id, mode);
-      publicMode = publicLink.mode;
       setMessage(
         publicLink.createdAt === publicLink.updatedAt
           ? 'Public link created.'
           : 'Public link updated.'
       );
     } catch (caught) {
-      if (publicLink) publicMode = publicLink.mode;
       setMessage(
         caught instanceof ApiError ? caught.message : 'Unable to update public link.',
         true
@@ -191,6 +205,13 @@
     }
   };
 
+  const changePublicAccess = async (select: HTMLSelectElement): Promise<void> => {
+    if (select.value === 'none') await revokePublicLink();
+    else await savePublicLink(select.value as PublicLinkMode);
+    // The choice may have been refused, by the user or by the server.
+    select.value = publicLink?.mode ?? 'none';
+  };
+
   const copyPublicLink = async (): Promise<void> => {
     try {
       await navigator.clipboard.writeText(publicUrl);
@@ -202,149 +223,129 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
-    <Dialog.Header>
-      <Dialog.Title class="text-xl">Share diagram</Dialog.Title>
-      <Dialog.Description>Invite workspace members or publish a revocable link.</Dialog.Description>
-    </Dialog.Header>
+  <Dialog.Content class="canvas-dialog max-h-[92vh] gap-0 overflow-y-auto p-0! sm:max-w-[39rem]">
+    <div class="p-8 sm:p-10 sm:pb-6">
+      <Dialog.Title class="truncate pr-8 text-xl leading-7 font-bold"
+        >Share “{diagram.title}”</Dialog.Title>
 
-    <section class="rounded-xl border bg-muted/40 p-4" aria-labelledby="public-link-heading">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 id="public-link-heading" class="font-semibold">Public link</h2>
-          <p class="mt-1 text-sm text-muted-foreground">
-            Anyone with the link can access this diagram without signing in.
-          </p>
-        </div>
-        {#if publicLink}
-          <Button
-            variant="destructive"
-            size="sm"
-            disabled={publicLoading}
-            onclick={revokePublicLink}>Turn off</Button>
-        {:else}
-          <Button size="sm" disabled={publicLoading} onclick={() => savePublicLink(publicMode)}
-            >Create link</Button>
-        {/if}
-      </div>
-
-      <fieldset class="mt-4 grid gap-2 sm:grid-cols-2" disabled={publicLoading}>
-        <legend class="sr-only">Public link permission</legend>
-        {#each [{ description: 'View live updates and export files.', label: 'Can view', value: 'public_read' }, { description: 'Edit code and config in real time.', label: 'Can edit', value: 'public_edit' }] as option (option.value)}
-          <label
-            class="flex cursor-pointer gap-3 rounded-lg border bg-background p-3 has-checked:border-rose-500 has-checked:ring-1 has-checked:ring-rose-500">
+      <form class="mt-6" onsubmit={addMember}>
+        <label class="mb-3 block text-sm font-semibold text-[var(--canvas-soft-ink)]" for="invite"
+          >Invite people</label>
+        <div class="flex flex-wrap gap-2">
+          <div
+            class="flex h-12 min-w-60 flex-1 items-center gap-3 rounded-lg border-2 border-[var(--canvas-pill-active)] pl-3 focus-within:border-[var(--canvas-teal)]">
+            <PersonIcon class="size-6 shrink-0" />
             <input
-              class="mt-1"
-              type="radio"
-              name="public-link-mode"
-              value={option.value}
-              checked={publicMode === option.value}
-              onchange={() => {
-                publicMode = option.value as PublicLinkMode;
-                if (publicLink) void savePublicLink(publicMode);
-              }} />
-            <span
-              ><span class="block text-sm font-semibold">{option.label}</span><span
-                class="block text-xs text-muted-foreground">{option.description}</span
-              ></span>
-          </label>
-        {/each}
-      </fieldset>
+              id="invite"
+              class="min-w-0 flex-1 bg-transparent text-[15px] outline-none"
+              type="email"
+              placeholder="Enter the email of an account"
+              required
+              bind:value={memberEmail} />
+            <select
+              class="h-full cursor-pointer rounded-r-lg bg-[var(--canvas-pill)] px-3 text-sm font-medium"
+              aria-label="Role"
+              bind:value={memberRole}
+              ><option value="viewer">Can view</option><option value="editor">Can edit</option
+              ></select>
+          </div>
+          <button class="canvas-action h-12!" type="submit">Invite</button>
+        </div>
+      </form>
+      {#if diagram.folderId}<p class="mt-2 text-xs text-[var(--canvas-soft-ink)]">
+          People you invite can open this folder and all its diagrams.
+        </p>{/if}
 
+      <h2 class="mt-8 mb-2 text-sm font-semibold text-[var(--canvas-soft-ink)]">Who has access</h2>
+      <ul>
+        {#each people as person (person.userId)}
+          <li class="flex min-h-14 items-center gap-3 px-2">
+            <span
+              class="grid size-9 shrink-0 place-items-center rounded-full bg-[var(--canvas-pill)] text-sm font-semibold"
+              aria-hidden="true">{presenceInitials(person.displayName)}</span>
+            <span class="min-w-0 flex-1"
+              ><span class="block truncate text-[15px] font-medium">{person.displayName}</span><span
+                class="block truncate text-xs text-[var(--canvas-soft-ink)]">{person.email}</span
+              ></span>
+            {#if person.role}
+              <select
+                aria-label={`Role for ${person.displayName}`}
+                class="h-9 cursor-pointer rounded-lg bg-transparent px-2 text-sm font-medium hover:bg-[var(--canvas-pill)]"
+                value={person.role}
+                disabled={pendingMemberId === person.userId}
+                onchange={(event) =>
+                  updateMemberRole(person, event.currentTarget.value as 'editor' | 'viewer')}
+                ><option value="viewer">Can view</option><option value="editor">Can edit</option
+                ></select>
+              <button
+                class="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-[var(--canvas-pill)] disabled:opacity-50"
+                disabled={pendingMemberId === person.userId}
+                title="Remove access"
+                aria-label={`Remove access for ${person.displayName}`}
+                onclick={() => removeMember(person)}><RemoveIcon class="size-5" /></button>
+            {:else}<span class="px-3 text-sm text-[var(--canvas-soft-ink)]">Owner</span>{/if}
+          </li>
+        {/each}
+      </ul>
+      {#if membersLoading && members.length === 0}
+        <p class="px-2 py-2 text-sm text-[var(--canvas-soft-ink)]" role="status">Loading access…</p>
+      {/if}
+    </div>
+
+    <section class="bg-[var(--canvas-menu)] p-8 sm:px-10" aria-label="Public link">
+      <div class="flex min-h-12 items-stretch overflow-hidden rounded-lg bg-[var(--canvas-pill)]">
+        <div class="flex min-w-0 flex-1 items-center gap-3 px-3 py-2">
+          {#if publicLink}<PublicIcon class="size-6 shrink-0" />
+          {:else}<PrivateIcon class="size-6 shrink-0" />{/if}
+          <span class="min-w-0 flex-1 text-[15px] font-medium">Public link access</span>
+          {#if publicLink}
+            <button
+              class="shrink-0 rounded-md px-2 py-1 text-sm font-medium text-[var(--canvas-teal)] hover:underline"
+              aria-label="Copy public link"
+              onclick={copyPublicLink}>Copy link</button>
+          {/if}
+        </div>
+        <select
+          class="cursor-pointer border-l-2 border-[var(--canvas-menu)] bg-transparent px-3 text-[15px] font-medium hover:bg-[var(--canvas-pill-hover)] disabled:opacity-50"
+          aria-label="Public link access"
+          disabled={publicLoading}
+          value={publicLink?.mode ?? 'none'}
+          onchange={(event) => changePublicAccess(event.currentTarget)}
+          ><option value="none">No access</option><option value="public_read">Can view</option
+          ><option value="public_edit">Can edit</option></select>
+      </div>
       {#if publicLink}
-        <div class="mt-4 flex gap-2">
-          <Input
+        <div class="mt-3 flex gap-2">
+          <input
             aria-label="Public diagram link"
-            class="font-mono text-xs"
+            class="h-10 min-w-0 flex-1 rounded-lg border-2 border-[var(--canvas-menu-line)] bg-background px-3 font-mono text-xs"
             readonly
             value={publicUrl}
             onclick={(event) => event.currentTarget.select()} />
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="Copy public link"
-            onclick={copyPublicLink}><CopyIcon /></Button>
-          <Button
-            variant="outline"
-            size="icon"
+          <button
+            class="canvas-action soft h-10! px-3!"
+            title="Replace the link"
             aria-label="Replace public link"
             disabled={publicLoading}
-            onclick={rotatePublicLink}><RefreshIcon /></Button>
+            onclick={rotatePublicLink}><RefreshIcon class="size-5" /></button>
         </div>
-        <p class="mt-2 text-xs text-muted-foreground">
-          The access token stays in the URL fragment and is not sent in page requests.
-        </p>
       {/if}
-    </section>
-
-    <section class="border-t pt-4" aria-labelledby="member-access-heading">
-      <h2 id="member-access-heading" class="font-semibold">Workspace access</h2>
-      <form class="mt-3 flex flex-wrap items-end gap-3" onsubmit={addMember}>
-        <label class="min-w-56 flex-1 text-sm font-medium"
-          >Registered user email<Input
-            class="mt-1"
-            type="email"
-            required
-            bind:value={memberEmail} /></label>
-        <label class="text-sm font-medium"
-          >Role<select
-            class="mt-1 block h-9 rounded-md border border-input bg-background px-3 text-foreground"
-            bind:value={memberRole}
-            ><option value="viewer">Viewer</option><option value="editor">Editor</option></select
-          ></label>
-        <Button type="submit">Add access</Button>
-      </form>
-      <p class="mt-2 text-xs text-muted-foreground">
-        {diagram.folderId
-          ? 'Access applies to this folder and its diagrams.'
-          : 'Access applies to this root diagram.'}
+      <p class="mt-3 text-xs text-[var(--canvas-soft-ink)]">
+        {publicLink
+          ? publicLink.mode === 'public_edit'
+            ? 'Anyone with the link can edit this diagram without signing in.'
+            : 'Anyone with the link can see this diagram and its live updates without signing in.'
+          : 'Only the people above can open this diagram.'}
       </p>
-
-      <div class="mt-4 border-t pt-3">
-        <h3 class="text-sm font-semibold">People with direct access</h3>
-        {#if membersLoading && members.length === 0}
-          <p class="mt-2 text-sm text-muted-foreground" role="status">Loading access...</p>
-        {:else if members.length === 0}
-          <p class="mt-2 text-sm text-muted-foreground">No direct members yet.</p>
-        {:else}
-          <ul class="mt-2 divide-y divide-border">
-            {#each members as member (member.userId)}
-              <li class="flex flex-wrap items-center gap-3 py-3">
-                <div class="min-w-48 flex-1">
-                  <p class="text-sm font-medium">{member.displayName}</p>
-                  <p class="text-xs text-muted-foreground">{member.email}</p>
-                </div>
-                <label class="text-xs font-medium" for={`member-role-${member.userId}`}>Role</label>
-                <select
-                  id={`member-role-${member.userId}`}
-                  aria-label={`Role for ${member.displayName}`}
-                  class="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
-                  value={member.role}
-                  disabled={pendingMemberId === member.userId}
-                  onchange={(event) =>
-                    updateMemberRole(member, event.currentTarget.value as 'editor' | 'viewer')}
-                  ><option value="viewer">Viewer</option><option value="editor">Editor</option
-                  ></select>
-                <Button
-                  variant="destructive"
-                  disabled={pendingMemberId === member.userId}
-                  aria-label={`Remove access for ${member.displayName}`}
-                  onclick={() => removeMember(member)}>Remove</Button>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </div>
+      {#if message}<p
+          class={[
+            'mt-3 text-sm',
+            messageIsError ? 'text-red-700 dark:text-red-300' : 'text-[var(--canvas-teal)]'
+          ]}
+          role={messageIsError ? 'alert' : 'status'}
+          aria-live="polite">
+          {message}
+        </p>{/if}
     </section>
-
-    {#if message}<p
-        class={[
-          'text-sm',
-          messageIsError ? 'text-red-700 dark:text-red-300' : 'text-muted-foreground'
-        ]}
-        role={messageIsError ? 'alert' : 'status'}
-        aria-live="polite">
-        {message}
-      </p>{/if}
   </Dialog.Content>
 </Dialog.Root>

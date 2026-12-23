@@ -53,7 +53,7 @@ test('resizes the editor and aligns the collapsed sidebar and preview toolbar', 
   await expect(svg).toBeVisible();
   const viewport = svg.locator('.svg-pan-zoom_viewport');
   const fitted = await viewport.getAttribute('transform');
-  await page.getByTitle('Zoom in', { exact: true }).click();
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
   // The new position is drawn one frame after the click.
   await expect(viewport).not.toHaveAttribute('transform', fitted ?? '');
   const id = await svg.getAttribute('id');

@@ -42,12 +42,9 @@ test('adds a picture, changes it and keeps it in an exported file', async ({ pag
   await open(page, 'flowchart TD\n  A[Start] --> B[End]', 'Start');
   const image = page.locator('#container svg image');
   await page.getByRole('button', { name: 'Add image', exact: true }).click();
-  await page.getByLabel('Picture address').fill('/nothing here');
-  await page.getByRole('button', { name: 'Add picture', exact: true }).click();
-  await expect(page.getByText('No picture could be loaded from this address.')).toBeVisible();
-  await expect(image).toHaveCount(0);
-  await page.getByRole('button', { name: 'Use the sample picture' }).click();
   await expect(image).toHaveAttribute('href', /sample-picture\.svg$/);
+  await page.getByRole('button', { name: 'Edit caption', exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('Our office');
   await page.keyboard.press('Enter');
   await expect(page.locator('#container svg')).toContainText('Our office');
@@ -55,6 +52,10 @@ test('adds a picture, changes it and keeps it in an exported file', async ({ pag
   await page.getByRole('button', { name: 'Change image', exact: true }).click();
   const field = page.getByLabel('Picture address');
   await expect(field).toHaveValue(/sample-picture\.svg$/);
+  await field.fill('/nothing here');
+  await page.getByRole('button', { name: 'Change picture', exact: true }).click();
+  await expect(page.getByText('No picture could be loaded from this address.')).toBeVisible();
+  await expect(image).toHaveAttribute('href', /sample-picture\.svg$/);
   await field.fill(`${new URL(page.url()).origin}/favicon.svg`);
   await page.getByRole('button', { name: 'Change picture', exact: true }).click();
   await expect(image).toHaveAttribute('href', /favicon\.svg$/);

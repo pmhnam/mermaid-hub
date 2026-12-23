@@ -84,9 +84,9 @@ test('nested workspace sharing, collaboration, presence, versions, and restore',
     const sharedDiagramUrl = ownerPage.url();
 
     await ownerPage.getByRole('button', { name: 'Share' }).click();
-    await ownerPage.getByLabel('Registered user email').fill(memberEmail);
-    await ownerPage.getByLabel('Role').selectOption('editor');
-    await ownerPage.getByRole('button', { name: 'Add access' }).click();
+    await ownerPage.getByLabel('Invite people').fill(memberEmail);
+    await ownerPage.getByLabel('Role', { exact: true }).selectOption('editor');
+    await ownerPage.getByRole('button', { name: 'Invite' }).click();
     await expect(ownerPage.getByText('Access added.')).toBeVisible();
     const memberRoleSelect = ownerPage.getByLabel(`Role for ${memberName}`);
     await expect(ownerPage.getByText(memberEmail, { exact: true })).toBeVisible();

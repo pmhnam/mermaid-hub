@@ -65,6 +65,7 @@ export type EditIcon =
   | 'replay'
   | 'shape'
   | 'shapes'
+  | 'size'
   | 'stop'
   | 'subgraph'
   | 'swap'
@@ -74,8 +75,22 @@ export type EditIcon =
   | 'textColor'
   | 'ungroup';
 
+/** Drawings of a line, for menus where a picture says more than its name. */
+export type LinkDrawing =
+  | 'arrow'
+  | 'arrow-both'
+  | 'circle'
+  | 'circle-both'
+  | 'cross'
+  | 'cross-both'
+  | 'dotted'
+  | 'none'
+  | 'solid'
+  | 'thick';
+
 export interface MenuOption<O extends EditOp = EditOp> {
   active?: boolean;
+  drawing?: LinkDrawing;
   label: string;
   op: O;
 }
@@ -90,16 +105,20 @@ export interface ConnectMode<O extends EditOp = EditOp> {
 /** A popover of the floating toolbar that is richer than a list of options. */
 export type EditPanel<O extends EditOp = EditOp> =
   | {
-      kind: 'border' | 'color' | 'presets';
+      kind: 'border' | 'color' | 'presets' | 'text';
+      /** Only colors can be set: the syntax of class diagrams takes no property with a hyphen. */
+      onlyColors?: boolean;
       op(patch: StylePatch): O;
       /** Property a colour panel changes. */
-      property?: 'color' | 'fill' | 'stroke';
+      property?: 'fill' | 'stroke';
       /** Style in effect, used to mark the current choice. */
       style: Record<string, string>;
       title: string;
     }
   | { kind: 'image'; op(url: string): O; title: string; value: string }
-  | { kind: 'shapes'; op(shape: string): O; title: string; value: string };
+  | { kind: 'shapes'; op(shape: string): O; title: string; value: string }
+  /** Height of a picture; its width follows. */
+  | { kind: 'size'; op(height: number): O; title: string; value?: number };
 
 /**
  * A button of the floating toolbar. Exactly one of op / menu / panel / connect /

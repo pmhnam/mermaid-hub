@@ -33,6 +33,8 @@
   import EditGlyph from './canvas/EditGlyph.svelte';
   import ImagePicker from './canvas/ImagePicker.svelte';
   import InsertToolbar from './canvas/InsertToolbar.svelte';
+  import LinkGlyph from './canvas/LinkGlyph.svelte';
+  import PictureSize from './canvas/PictureSize.svelte';
   import ShapeGrid from './canvas/ShapeGrid.svelte';
   import StylePanel from './canvas/StylePanel.svelte';
 
@@ -75,7 +77,7 @@
   }
 
   /** Open panels that stay open while several values are tried. */
-  const LASTING_PANELS = new Set(['border', 'color', 'presets']);
+  const LASTING_PANELS = new Set(['border', 'color', 'presets', 'size', 'text']);
 
   let layer: HTMLDivElement | undefined = $state();
   let toolbar: HTMLDivElement | undefined = $state();
@@ -93,7 +95,7 @@
   let openMenu = $state<string | null>(null);
   let toolbarWidth = $state(240);
   let layerSize = $state.raw({ height: 0, width: 0 });
-  let panelAt = $state.raw({ left: 0, top: 0 });
+  let panelAt = $state.raw({ height: 9999, left: 0, top: 0 });
   /** The other toolbars on the canvas, which sit on top of this layer. */
   let chrome = $state.raw<Rect[]>([]);
   /** The grips that bend the selected line; the toolbar must leave them reachable. */
@@ -141,6 +143,8 @@
   );
   const connectAction = $derived(description?.actions.find((action) => action.connect));
   const openAction = $derived(description?.actions.find((action) => action.id === openMenu));
+  /** A menu of drawings is shown as tiles, any other as a list. */
+  const drawings = $derived(openAction?.menu?.some((option) => option.drawing) ?? false);
   const isEmpty = $derived(
     paletteItems.length > 0 && bound !== null && !bound.svg.querySelector('[data-ve-kind]')
   );
@@ -359,21 +363,25 @@
     if (!button) return;
     const at = relativeRect(button);
     const bar = relativeRect(toolbar);
-    const { offsetHeight: height, offsetWidth: width } = panel;
+    const { clientHeight, offsetHeight, offsetWidth: width, scrollHeight } = panel;
+    const height = scrollHeight + offsetHeight - clientHeight;
     const below = bar.top + bar.height + 6;
-    const above = bar.top - height - 6;
-    const top =
-      below + height <= layer.clientHeight - 8
-        ? below
-        : above >= 8
-          ? above
-          : Math.max(8, layer.clientHeight - height - 8);
+    const spaceBelow = layer.clientHeight - below - 8;
+    const spaceAbove = bar.top - 14;
+    // The toolbar stays in sight: a panel that fits on neither side scrolls on the larger one.
+    const under = height <= spaceBelow || (height > spaceAbove && spaceBelow >= spaceAbove);
+    const shown = Math.min(height, under ? spaceBelow : spaceAbove);
+    const top = under ? below : bar.top - shown - 6;
     const left = Math.max(
       8,
       Math.min(at.left + at.width / 2 - width / 2, layer.clientWidth - width - 8)
     );
-    if (Math.abs(left - panelAt.left) > 0.5 || Math.abs(top - panelAt.top) > 0.5)
-      panelAt = { left, top };
+    if (
+      Math.abs(left - panelAt.left) > 0.5 ||
+      Math.abs(top - panelAt.top) > 0.5 ||
+      Math.abs(shown - panelAt.height) > 0.5
+    )
+      panelAt = { height: shown, left, top };
   };
 
   const inputStyle = $derived.by(() => {
@@ -842,6 +850,17 @@
   const isStyling = (action: EditAction | undefined): boolean =>
     /^(fill|border|text-color|presets)$/.test(action?.id ?? '');
 
+  /** The colors the selected element is drawn with, for the buttons that change them. */
+  const drawn = $derived.by(() => {
+    const element = selection && bound ? primaryElement(selection) : undefined;
+    const shape = element?.querySelector('rect, polygon, circle, ellipse, path');
+    const text = element?.querySelector('.nodeLabel, .cluster-label, text, .label');
+    return {
+      fill: shape ? getComputedStyle(shape).fill : undefined,
+      text: text ? getComputedStyle(text).color : undefined
+    };
+  });
+
   const showInCode = (): void => {
     if (description?.range && bound)
       onSourceSelect?.({ ...description.range, sourceCode: bound.source });
@@ -1004,21 +1023,40 @@
     onclick={() => onAction(action)}>
     {#if action.text}
       <span class="px-0.5 text-[11px] font-bold">{action.text}</span>
+    {:else if action.panel?.kind === 'color'}
+      {@const { property = 'fill', style } = action.panel}
+      <span
+        class="size-[22px] rounded-full border border-[color-mix(in_srgb,currentColor_18%,transparent)]"
+        style:background-color={style[property] ??
+          (property === 'fill' ? drawn.fill : 'currentColor')}></span>
+    {:else if action.panel?.kind === 'border'}
+      <span
+        class="size-[22px] rounded-full border-[2.5px]"
+        style:border-color={action.panel.style.stroke ?? 'currentColor'}></span>
+    {:else if action.panel?.kind === 'text'}
+      <span class="grid justify-items-center gap-0.5 text-lg leading-[18px] font-semibold"
+        >A<span
+          class="h-[3px] w-5 rounded-full"
+          style:background-color={action.panel.style.color ?? drawn.text ?? 'currentColor'}></span
+        ></span>
     {:else if action.icon}
-      <EditGlyph icon={action.icon} class="size-[18px]" />
+      <EditGlyph icon={action.icon} class="size-[21px]" />
     {/if}
   </button>
 {/snippet}
 
 {#snippet divider()}
-  <span class="mx-0.5 h-5 w-px shrink-0 bg-[var(--canvas-bar-border)]"></span>
+  <span class="mx-1 h-6 w-0.5 shrink-0 rounded-full bg-[var(--canvas-pill-hover)]"></span>
 {/snippet}
 
 {#if adapter && bound}
   <div
     bind:this={layer}
     data-visual-edit
-    class="pointer-events-none absolute inset-0 z-20 overflow-hidden text-sm">
+    class={[
+      'pointer-events-none absolute inset-0 overflow-hidden text-sm',
+      openMenu ? 'z-40' : 'z-20'
+    ]}>
     {#if paletteItems.length && !model.presenting}
       <InsertToolbar
         items={paletteItems}
@@ -1088,7 +1126,7 @@
         {#if !link}
           <div
             bind:this={toolbar}
-            class="canvas-bar pointer-events-auto absolute z-10 flex items-center gap-0.5 overflow-x-auto p-1 whitespace-nowrap"
+            class="canvas-float pointer-events-auto absolute z-10 flex items-center gap-1 overflow-x-auto px-2 py-[5px] whitespace-nowrap"
             style={toolbarStyle}
             role="toolbar"
             aria-label={`${description.title} tools`}>
@@ -1100,7 +1138,7 @@
                   class="canvas-button"
                   title="Show in code"
                   aria-label="Show in code"
-                  onclick={showInCode}><CodeIcon class="size-[18px]" /></button>
+                  onclick={showInCode}><CodeIcon class="size-[21px]" /></button>
               {/if}
               {#if index > 0 && (isStyling(action) !== isStyling(previous) || action.id === 'delete')}
                 {@render divider()}
@@ -1113,24 +1151,50 @@
             <div
               bind:this={panel}
               class={[
-                'canvas-panel pointer-events-auto absolute z-20 max-h-[min(24rem,60vh)] overflow-y-auto',
-                openAction.menu ? 'min-w-44 p-1' : 'p-3',
+                'canvas-panel thin-scroll pointer-events-auto absolute z-20 overflow-y-auto',
+                drawings && 'w-[17rem] p-4',
+                openAction.menu && !drawings && 'min-w-52 space-y-1 p-2',
                 openAction.panel &&
-                  (['image', 'shapes'].includes(openAction.panel.kind) ? 'w-72' : 'w-64')
+                  {
+                    image: 'w-80 p-4',
+                    presets: 'w-[19.5rem] p-5',
+                    shapes: 'w-[16.75rem] px-3 py-4'
+                  }[openAction.panel.kind as string],
+                openAction.panel &&
+                  !['image', 'presets', 'shapes'].includes(openAction.panel.kind) &&
+                  'w-[16.75rem] px-3 py-4'
               ]}
               style:left={`${panelAt.left}px`}
+              style:max-height={`${panelAt.height}px`}
               style:top={`${panelAt.top}px`}
               role={openAction.menu ? 'menu' : 'dialog'}
               aria-label={openAction.label}>
-              {#if openAction.menu}
+              {#if openAction.menu && drawings}
+                <h2 class="mb-3 text-center text-[17px] font-semibold">{openAction.label}</h2>
+                <div
+                  class={[
+                    'grid gap-1',
+                    openAction.menu.length > 3 ? 'grid-cols-4' : 'grid-cols-3'
+                  ]}>
+                  {#each openAction.menu as option (option.label)}
+                    <button
+                      class="canvas-tile h-12"
+                      role="menuitemradio"
+                      title={option.label}
+                      aria-label={option.label}
+                      aria-checked={Boolean(option.active)}
+                      onclick={() => run(option.op)}
+                      >{#if option.drawing}<LinkGlyph drawing={option.drawing} />{/if}</button>
+                  {/each}
+                </div>
+              {:else if openAction.menu}
                 {#each openAction.menu as option (option.label)}
                   <button
-                    class="flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted"
+                    class="canvas-option !py-2 !text-sm"
                     role="menuitemradio"
                     aria-checked={Boolean(option.active)}
                     onclick={() => run(option.op)}
-                    >{option.label}{#if option.active}<CheckIcon
-                        class="size-4 text-[var(--canvas-select)]" />{/if}</button>
+                    >{option.label}{#if option.active}<CheckIcon class="size-4" />{/if}</button>
                 {/each}
               {:else if openAction.panel?.kind === 'shapes'}
                 {@const { op, value } = openAction.panel}
@@ -1138,8 +1202,10 @@
               {:else if openAction.panel?.kind === 'image'}
                 {@const { op, value } = openAction.panel}
                 <ImagePicker {value} submitLabel="Change picture" onpick={(url) => run(op(url))} />
+              {:else if openAction.panel?.kind === 'size'}
+                {@const { op, value } = openAction.panel}
+                <PictureSize {value} onpick={(height) => run(op(height), { keepPanel: true })} />
               {:else if openAction.panel}
-                <h2 class="mb-3 text-xs font-semibold">{openAction.panel.title}</h2>
                 <StylePanel
                   panel={openAction.panel}
                   onop={(op) =>

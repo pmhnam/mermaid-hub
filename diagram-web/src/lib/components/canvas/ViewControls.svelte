@@ -30,49 +30,51 @@
 <div
   data-canvas-chrome
   data-testid="view-controls"
-  class="canvas-bar controls flex flex-col p-1"
+  class="canvas-bar canvas-rail"
   role="toolbar"
   aria-orientation="vertical"
   aria-label="View controls">
   <button
-    class="canvas-button"
-    title="Hand tool: drag to move around (H)"
+    class="canvas-button canvas-tip"
+    data-tip="Hand tool (H)"
+    data-tip-side="left"
     aria-label="Hand tool"
     aria-pressed={panTool}
-    onclick={() => panZoomState.setPanTool(!panTool)}><HandIcon class="size-[22px]" /></button>
+    onclick={() => panZoomState.setPanTool(!panTool)}><HandIcon class="size-[23px]" /></button>
   <button
-    class="canvas-button"
-    title="Zoom out"
+    class="canvas-button canvas-tip"
+    data-tip="Zoom out"
+    data-tip-side="left"
+    aria-label="Zoom out"
     disabled={!enabled}
-    onclick={() => panZoomState.zoomOut()}><ZoomOutIcon class="size-[22px]" /></button>
+    onclick={() => panZoomState.zoomOut()}><ZoomOutIcon class="size-[23px]" /></button>
   <button
-    class="canvas-button"
-    title="Zoom in"
+    class="canvas-button canvas-tip"
+    data-tip="Zoom in"
+    data-tip-side="left"
+    aria-label="Zoom in"
     disabled={!enabled}
-    onclick={() => panZoomState.zoomIn()}><ZoomInIcon class="size-[22px]" /></button>
+    onclick={() => panZoomState.zoomIn()}><ZoomInIcon class="size-[23px]" /></button>
   <button
-    class="canvas-button text-[13px] font-bold"
-    title="Reset view"
+    class="canvas-button canvas-tip text-sm font-bold"
+    data-tip="Reset view"
+    data-tip-side="left"
     aria-label="Reset view"
     onclick={() => panZoomState.reset()}>1:1</button>
   {#if fullScreenHref}
-    <a class="canvas-button" title="Full screen" href={fullScreenHref} target="_blank"
-      ><FullscreenIcon class="size-5" /></a>
+    <a
+      class="canvas-button canvas-tip"
+      data-tip="Full screen"
+      data-tip-side="left"
+      aria-label="Full screen"
+      href={fullScreenHref}
+      target="_blank"><FullscreenIcon class="size-5" /></a>
   {:else if onFullScreen}
-    <button class="canvas-button" title="Full screen" onclick={onFullScreen}
-      ><FullscreenIcon class="size-5" /></button>
+    <button
+      class="canvas-button canvas-tip"
+      data-tip="Full screen"
+      data-tip-side="left"
+      aria-label="Full screen"
+      onclick={onFullScreen}><FullscreenIcon class="size-5" /></button>
   {/if}
 </div>
-
-<style>
-  .controls .canvas-button {
-    width: 2.625rem;
-    height: 2.75rem;
-  }
-  @container (max-width: 40rem) or (max-height: 26rem) {
-    .controls .canvas-button {
-      width: 2.125rem;
-      height: 2.125rem;
-    }
-  }
-</style>

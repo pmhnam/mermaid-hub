@@ -19,14 +19,14 @@ for (const engine of ['dagre', 'elk']) {
         return { scale: m.a, x: m.e, y: m.f };
       });
     const initial = await matrix();
-    await page.getByTitle('Zoom in', { exact: true }).click();
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
     await expect.poll(async () => (await matrix()).scale).toBeGreaterThan(initial.scale);
-    await page.getByTitle('Zoom out', { exact: true }).click();
+    await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
     await expect.poll(async () => (await matrix()).scale).toBeCloseTo(initial.scale);
     await viewport.hover();
     await page.mouse.wheel(0, -200);
     await expect.poll(async () => (await matrix()).scale).toBeGreaterThan(initial.scale);
-    await page.getByTitle('Reset view', { exact: true }).click();
+    await page.getByRole('button', { name: 'Reset view', exact: true }).click();
     const entity = page.locator('#container [data-visual-node]').first();
     const before = await entity.getAttribute('transform');
     const box = await entity.boundingBox();
@@ -101,7 +101,7 @@ for (const engine of ['dagre', 'elk']) {
       });
     await expect.poll(checkGeometry).toMatchObject({ from: true, to: true, rounded: true });
     expect((await checkGeometry()).labelDistance).toBeLessThan(1);
-    await page.getByTitle('Zoom in', { exact: true }).click();
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
     await expect.poll(async () => (await matrix()).scale).toBeGreaterThan(panned.scale);
     const saved = await matrix();
     await page.screenshot({ path: testInfo.outputPath(`rerouted-${engine}.png`) });

@@ -138,3 +138,32 @@ test('keeps search and controls within a mobile viewport', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Find TEXT sku', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test('says what the tools do and closes the lists on a press elsewhere', async ({ page }) => {
+  await page.goto(url);
+  await expect(page.locator('#container svg.erDiagram')).toBeVisible();
+  const snap = page.getByRole('button', { name: 'Snap', exact: true });
+  const tip = () =>
+    snap.evaluate((button) => {
+      const { content, visibility } = getComputedStyle(button, '::after');
+      return visibility === 'visible' ? content : '';
+    });
+  expect(await tip()).toBe('');
+  await snap.hover();
+  await expect.poll(tip).toContain('Snap to grid while dragging: off');
+  await snap.click();
+  await expect.poll(tip).toContain('Snap to grid while dragging: on');
+
+  const field = page.getByLabel('Search diagram or command');
+  for (const name of ['Commands', 'Find in diagram']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await field.click();
+    await expect(field).toBeVisible();
+    await page.mouse.click(1400, 600);
+    await expect(field).toHaveCount(0);
+  }
+  await page.getByRole('button', { name: 'Commands', exact: true }).click();
+  await expect(field).toBeVisible();
+  await page.getByRole('button', { name: 'Commands', exact: true }).click();
+  await expect(field).toHaveCount(0);
+});

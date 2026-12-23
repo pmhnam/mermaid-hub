@@ -74,6 +74,9 @@ base.describe('Embed page', () => {
   base('should render inside the sandboxed iframe the snippets use', async ({ page }) => {
     failOnDialog(page);
     const embedSrc = `/embed#code:${encodeURIComponent('graph TD\n  A[Sandboxed]-->B')}`;
+    // Embeds sit on the pages of other sites. An empty page is no site at all, and browsers
+    // give nothing inside it any storage.
+    await page.goto('http://127.0.0.1:3000/embed.js');
     await page.setContent(
       `<!doctype html><iframe id="embed" title="embed"
         sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"

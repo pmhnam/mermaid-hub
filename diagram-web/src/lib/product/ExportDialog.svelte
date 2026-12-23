@@ -1,7 +1,5 @@
 <script lang="ts">
-  import { Button, buttonVariants } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { Input } from '$lib/components/ui/input';
   import {
     copyPngExport,
     downloadDiagramExport,
@@ -11,8 +9,10 @@
     type DiagramExportBackground,
     type DiagramExportFormat
   } from '$lib/product/export';
-  import DownloadIcon from '~icons/material-symbols/download';
+  import CheckIcon from '~icons/material-symbols/check-rounded';
   import CopyIcon from '~icons/material-symbols/content-copy-outline-rounded';
+  import PaintIcon from '~icons/material-symbols/format-color-fill-rounded';
+  import LinkIcon from '~icons/material-symbols/link-rounded';
   import { exportErSql, importedSqlDialect } from '$/sql/mermaidSql';
   import type { SqlDialect } from '$/sql/types';
   import type { VisualLayout } from '$/visual/layout';
@@ -23,6 +23,8 @@
     code: string;
     config: string;
     getSvgElement?: () => SVGSVGElement | null;
+    /** Opens the way to share the diagram, where there is one. */
+    onshare?: () => void;
     open: boolean;
     svgElement: SVGSVGElement | null;
     title: string;
@@ -33,12 +35,30 @@
     code,
     config,
     getSvgElement,
+    onshare,
     open = $bindable(),
     svgElement,
     title,
     visualLayout
   }: Props = $props();
+  const backgrounds: { label: string; value: DiagramExportBackground['type'] }[] = [
+    { label: 'White', value: 'white' },
+    { label: 'Black', value: 'black' },
+    { label: 'Transparent', value: 'transparent' },
+    { label: 'Another color', value: 'custom' }
+  ];
   let format = $state<DiagramExportFormat>('png');
+  const hasTables = $derived(/^\s*erDiagram\b/m.test(code));
+  const formats = $derived<{ description: string; value: DiagramExportFormat }[]>([
+    { description: 'High quality raster image', value: 'png' },
+    { description: 'Portable document format', value: 'pdf' },
+    { description: 'Scalable vector graphics', value: 'svg' },
+    { description: 'Mermaid syntax code', value: 'mmd' },
+    ...(hasTables ? [{ description: 'Script that creates the tables', value: 'sql' as const }] : [])
+  ]);
+  $effect(() => {
+    if (!hasTables && format === 'sql') format = 'png';
+  });
   let backgroundType = $state<DiagramExportBackground['type']>('white');
   let customColor = $state('#f4efe6');
   let scale = $state(2);
@@ -179,6 +199,16 @@
     }
   };
 
+  const copySql = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(sqlPreview);
+      copied = true;
+      setTimeout(() => (copied = false), 1500);
+    } catch {
+      error = 'Unable to copy. Select the SQL preview and copy it manually.';
+    }
+  };
+
   const handleOpenChange = (nextOpen: boolean): void => {
     if (!nextOpen) {
       error = '';
@@ -190,85 +220,78 @@
 </script>
 
 <Dialog.Root bind:open onOpenChange={handleOpenChange}>
-  <Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+  <Dialog.Content
+    class="canvas-dialog max-h-[94vh] gap-6 overflow-y-auto sm:max-w-[calc(100vw-3rem)] lg:max-w-[62.5rem]">
     <Dialog.Header>
-      <Dialog.Title class="text-xl">Export diagram</Dialog.Title>
-      <Dialog.Description>
-        Download the current synchronized diagram and configuration.
-      </Dialog.Description>
+      <Dialog.Title class="text-xl font-bold">Export diagram</Dialog.Title>
     </Dialog.Header>
 
-    <div class="grid gap-5 sm:grid-cols-[minmax(0,1fr)_15rem]">
-      <div class="space-y-5">
+    <div class="grid gap-6 md:grid-cols-[17rem_minmax(0,1fr)]">
+      <div class="space-y-6">
         <fieldset>
-          <legend class="mb-2 text-sm font-semibold">Format</legend>
-          <div class="grid grid-cols-5 gap-2">
-            {#each ['png', 'svg', 'pdf', 'mmd', 'sql'] as value (value)}
-              <label
-                class="cursor-pointer rounded-md border border-input px-3 py-2 text-center text-sm font-medium has-checked:border-primary has-checked:bg-primary has-checked:text-primary-foreground">
-                <input
-                  class="sr-only"
-                  type="radio"
-                  name="export-format"
-                  bind:group={format}
-                  {value} />
-                {value.toUpperCase()}
+          <legend class="mb-3 font-semibold">Export format</legend>
+          <div class="grid gap-2">
+            {#each formats as { description, value } (value)}
+              <label class="format">
+                <input type="radio" name="export-format" bind:group={format} {value} />
+                <span
+                  ><span class="block leading-5 font-semibold">{value.toUpperCase()}</span><span
+                    class="block text-sm text-[var(--canvas-soft-ink)]">{description}</span
+                  ></span>
               </label>
             {/each}
           </div>
         </fieldset>
 
         {#if format === 'sql'}
-          <label class="block text-sm font-medium"
+          <label class="block font-semibold"
             >Target database<select
               aria-label="Target database"
-              class="mt-2 h-9 w-full rounded border bg-background px-2"
+              class="mt-3 h-10 w-full rounded-lg border-2 border-[var(--canvas-menu-line)] bg-background px-2 text-sm font-normal"
               bind:value={sqlDialect}
               ><option value="postgresql">PostgreSQL</option><option value="mysql"
                 >MySQL / MariaDB</option
               ></select
             ></label>
-          <p class="mt-2 text-xs text-muted-foreground">
-            Exports CREATE TABLE, constraints and indexes. This is a schema snapshot, not an
-            incremental migration.
-          </p>
         {:else}
           <fieldset disabled={format === 'mmd' || format === 'pdf'} class="disabled:opacity-50">
-            <legend class="mb-2 text-sm font-semibold">Background</legend>
-            <div class="grid grid-cols-2 gap-2">
-              {#each ['white', 'black', 'transparent', 'custom'] as value (value)}
-                <label
-                  class="flex cursor-pointer items-center gap-2 rounded-md border border-input p-2 text-sm font-medium has-checked:border-primary has-checked:bg-primary/10 has-checked:ring-1 has-checked:ring-primary">
+            <legend class="mb-3 font-semibold">Background color</legend>
+            <div class="flex items-center gap-2">
+              {#each backgrounds as { label, value } (value)}
+                <label class={['background', value]} title={label}>
                   <input
-                    class="accent-primary"
+                    class="sr-only"
                     type="radio"
                     name="export-background"
+                    aria-label={label}
                     bind:group={backgroundType}
                     {value} />
-                  <span class="capitalize">{value}</span>
+                  {#if value === 'custom'}
+                    <PaintIcon class="size-5" />
+                    <input
+                      class="absolute inset-0 size-full cursor-pointer opacity-0"
+                      type="color"
+                      aria-label="Custom color"
+                      disabled={format === 'mmd' || format === 'pdf'}
+                      bind:value={customColor}
+                      onclick={() => (backgroundType = 'custom')} />
+                  {/if}
                 </label>
               {/each}
             </div>
-            {#if backgroundType === 'custom'}
-              <label class="mt-3 flex items-center gap-3 text-sm font-medium">
-                Custom color
-                <Input class="h-9 w-20 p-1" type="color" bind:value={customColor} />
-                <span class="font-mono text-xs text-muted-foreground">{customColor}</span>
-              </label>
-            {/if}
             {#if format === 'pdf'}
-              <p class="mt-2 text-xs text-muted-foreground">
+              <p class="mt-2 text-xs text-[var(--canvas-soft-ink)]">
                 PDF exports always use a white background.
               </p>
             {/if}
           </fieldset>
           {#if format === 'png'}
             <fieldset>
-              <legend class="mb-2 text-sm font-semibold">Size</legend>
-              <div class="flex items-center gap-2">
+              <legend class="mb-3 font-semibold">Size</legend>
+              <div class="flex items-center gap-1">
                 {#each [1, 2, 3, 4] as value (value)}
                   <label
-                    class="cursor-pointer rounded-md border border-input px-3 py-1.5 text-sm font-medium has-checked:border-primary has-checked:bg-primary/10 has-checked:ring-1 has-checked:ring-primary has-focus-visible:outline-2">
+                    class="cursor-pointer rounded-lg px-2.5 py-1.5 text-sm font-medium hover:bg-[var(--canvas-bar-hover)] has-checked:bg-[var(--canvas-pill)] has-focus-visible:outline-2">
                     <input
                       class="sr-only"
                       type="radio"
@@ -278,20 +301,54 @@
                     {value}x
                   </label>
                 {/each}
-                <span class="text-xs text-muted-foreground">{pixels}</span>
+                <span class="ml-auto text-xs text-[var(--canvas-soft-ink)]">{pixels}</span>
               </div>
             </fieldset>
           {/if}
         {/if}
       </div>
 
-      {#if format !== 'sql'}<section aria-labelledby="export-preview-heading">
-          <h2 id="export-preview-heading" class="mb-2 text-sm font-semibold">Preview</h2>
+      <section class="flex min-w-0 flex-col" aria-labelledby="export-preview-heading">
+        <h2 id="export-preview-heading" class="mb-3 font-semibold">Preview</h2>
+        {#if format === 'sql'}
+          {#if sqlError}<p role="alert" class="text-sm text-destructive">{sqlError}</p>{/if}
+          {#if sqlPreview}
+            <div class="relative flex min-h-80 flex-1">
+              <textarea
+                aria-label="SQL preview"
+                class="thin-scroll w-full resize-none rounded-xl border-2 border-[var(--canvas-menu-line)] bg-background p-4 pr-14 font-mono text-xs"
+                readonly
+                value={sqlPreview}></textarea>
+              <button
+                class="copy"
+                disabled={Boolean(sqlError)}
+                title={copied ? 'Copied SQL' : 'Copy SQL'}
+                aria-label={copied ? 'Copied SQL' : 'Copy SQL'}
+                onclick={copySql}
+                >{#if copied}<CheckIcon class="size-5" />{:else}<CopyIcon
+                    class="size-5" />{/if}</button>
+            </div>
+          {/if}
+          <p class="mt-2 text-xs text-[var(--canvas-soft-ink)]">
+            Tables, constraints and indexes as they are now, not an incremental migration.
+          </p>
+          {#if sqlWarnings.length}<details open class="mt-2">
+              <summary class="text-sm font-medium">Conversion notes ({sqlWarnings.length})</summary>
+              <ul
+                class="thin-scroll mt-2 max-h-28 list-inside list-disc space-y-1 overflow-auto text-xs text-[var(--canvas-soft-ink)]">
+                {#each sqlWarnings as warning (warning)}<li>{warning}</li>{/each}
+              </ul>
+            </details>{/if}
+        {:else}
           <div
-            class="grid h-52 place-items-center overflow-hidden rounded-lg border border-input bg-[linear-gradient(45deg,#e5e7eb_25%,transparent_25%),linear-gradient(-45deg,#e5e7eb_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#e5e7eb_75%),linear-gradient(-45deg,transparent_75%,#e5e7eb_75%)] bg-[length:16px_16px] bg-[position:0_0,0_8px,8px_-8px,-8px_0px] p-3">
+            class={[
+              'preview relative grid min-h-64 flex-1 place-items-center overflow-hidden rounded-xl border-2 border-[var(--canvas-menu-line)] p-3 md:min-h-[25rem]',
+              effectiveBackground.type
+            ]}
+            style:--custom={customColor}>
             {#if previewSource}
               <img
-                class="max-h-full max-w-full"
+                class="absolute inset-3 size-[calc(100%-1.5rem)] object-contain"
                 src={previewSource}
                 alt={`Export preview of ${title}`} />
             {:else}
@@ -299,27 +356,20 @@
                 Diagram preview unavailable
               </p>
             {/if}
+            {#if format === 'png'}
+              <button
+                class="copy"
+                title={copied ? 'Copied PNG' : 'Copy PNG'}
+                aria-label={copied ? 'Copied PNG' : 'Copy PNG'}
+                disabled={action !== null || !currentSvgElement}
+                onclick={copyPng}
+                >{#if copied}<CheckIcon class="size-5" />{:else}<CopyIcon
+                    class="size-5" />{/if}</button>
+            {/if}
           </div>
-        </section>{/if}
+        {/if}
+      </section>
     </div>
-    {#if format === 'sql'}
-      {#if sqlError}<p role="alert" class="text-sm text-destructive">{sqlError}</p>{/if}
-      {#if sqlPreview}<label class="text-sm font-medium"
-          >SQL preview<textarea
-            aria-label="SQL preview"
-            class="mt-2 h-64 w-full rounded border bg-background p-3 font-mono text-xs"
-            readonly
-            value={sqlPreview}></textarea
-          ></label
-        >{/if}
-      {#if sqlWarnings.length}<details open>
-          <summary class="text-sm font-medium">Conversion notes ({sqlWarnings.length})</summary>
-          <ul
-            class="mt-2 max-h-40 list-inside list-disc space-y-1 overflow-auto text-xs text-muted-foreground">
-            {#each sqlWarnings as warning (warning)}<li>{warning}</li>{/each}
-          </ul>
-        </details>{/if}
-    {/if}
 
     {#if error}
       <p class="text-sm text-destructive" role="alert">{error}</p>
@@ -327,40 +377,106 @@
       <p class="text-sm text-amber-700 dark:text-amber-400" role="status">{warning}</p>
     {/if}
 
-    <Dialog.Footer>
-      <Dialog.Close class={buttonVariants({ variant: 'outline' })} disabled={action !== null}>
-        Cancel
-      </Dialog.Close>
-      {#if format === 'png'}
-        <Button
-          variant="outline"
-          onclick={copyPng}
-          disabled={action !== null || !currentSvgElement}>
-          <CopyIcon />
-          {action === 'copy' ? 'Copying...' : copied ? 'Copied PNG' : 'Copy PNG'}
-        </Button>
+    <div class="flex flex-wrap items-center gap-3">
+      {#if onshare}
+        <p
+          class="flex min-h-12 items-center gap-2.5 rounded-lg bg-[var(--canvas-menu)] px-3 text-sm">
+          <LinkIcon class="size-5 shrink-0" />
+          <span
+            ><button
+              class="underline underline-offset-2"
+              onclick={() => {
+                open = false;
+                onshare();
+              }}>Share your diagram</button> directly instead. No account required for viewers.</span>
+        </p>
       {/if}
-      {#if format === 'sql'}<Button
-          variant="outline"
-          disabled={!sqlPreview || Boolean(sqlError)}
-          onclick={async () => {
-            try {
-              await navigator.clipboard.writeText(sqlPreview);
-              copied = true;
-            } catch {
-              error = 'Unable to copy. Select the SQL preview and copy it manually.';
-            }
-          }}>{copied ? 'Copied SQL' : 'Copy SQL'}</Button
-        >{/if}
-      <Button
-        onclick={download}
-        disabled={action !== null ||
-          (format === 'sql'
-            ? !sqlPreview || Boolean(sqlError)
-            : !currentSvgElement && format !== 'mmd')}>
-        <DownloadIcon />
-        {action === 'download' ? 'Preparing export...' : `Download ${format.toUpperCase()}`}
-      </Button>
-    </Dialog.Footer>
+      <div class="ml-auto flex gap-3">
+        <Dialog.Close class="canvas-action soft" disabled={action !== null}>Cancel</Dialog.Close>
+        <button
+          class="canvas-action"
+          onclick={download}
+          disabled={action !== null ||
+            (format === 'sql'
+              ? !sqlPreview || Boolean(sqlError)
+              : !currentSvgElement && format !== 'mmd')}
+          >{action === 'download' ? 'Exporting…' : 'Export'}</button>
+      </div>
+    </div>
   </Dialog.Content>
 </Dialog.Root>
+
+<style>
+  .format {
+    display: flex;
+    cursor: pointer;
+    align-items: flex-start;
+    gap: 0.75rem;
+    border: 2px solid var(--canvas-menu-line);
+    border-radius: 0.5rem;
+    padding: 0.75rem;
+  }
+  .format:hover {
+    background: var(--canvas-menu);
+  }
+  .format:has(:checked) {
+    border-color: var(--canvas-pill-active);
+    background: var(--canvas-pill);
+  }
+  .format:has(:focus-visible),
+  .background:has(:focus-visible) {
+    outline: 2px solid var(--canvas-select);
+    outline-offset: 1px;
+  }
+  .format input {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+    margin-top: 0.125rem;
+    accent-color: var(--canvas-teal);
+  }
+  .background {
+    position: relative;
+    display: grid;
+    width: 2rem;
+    height: 2rem;
+    cursor: pointer;
+    place-items: center;
+    border: 1px solid var(--canvas-menu-edge);
+    border-radius: 0.5rem;
+  }
+  .background:has(:checked) {
+    outline: 2px solid var(--canvas-teal);
+    outline-offset: 1px;
+  }
+  .white {
+    background: white;
+  }
+  .black {
+    background: black;
+  }
+  .transparent {
+    background: repeating-conic-gradient(#e3e6ea 0 25%, white 0 50%) 0 0 / 1rem 1rem;
+  }
+  .preview.custom {
+    background: var(--custom);
+  }
+  .copy {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    display: grid;
+    width: 2.25rem;
+    height: 2.25rem;
+    place-items: center;
+    border-radius: 0.5rem;
+    background: var(--canvas-menu);
+    color: var(--canvas-ink);
+  }
+  .copy:hover:not(:disabled) {
+    background: var(--canvas-pill);
+  }
+  .copy:disabled {
+    opacity: 0.5;
+  }
+</style>

@@ -18,14 +18,15 @@
   );
   const portalTo = (): Element => document.fullscreenElement ?? document.body;
   const option =
-    'block w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted disabled:opacity-40';
+    'block w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-[var(--canvas-bar-hover)] disabled:opacity-40';
 </script>
 
 <Popover.Root>
   <Popover.Trigger
-    class="canvas-button min-w-12 px-1 text-xs tabular-nums"
+    class="canvas-button canvas-tip min-w-12 px-1 text-xs tabular-nums"
     disabled={!enabled}
-    title="Zoom options"
+    data-tip="Zoom options"
+    data-tip-side="top"
     aria-label="Zoom options">{percent}%</Popover.Trigger>
   <Popover.Content
     side="top"
@@ -35,7 +36,7 @@
     class="canvas-panel w-44 p-1">
     <label class="flex items-center gap-2 px-2 py-1.5 text-xs"
       >Zoom %<input
-        class="w-20 rounded border bg-background p-1"
+        class="w-20 rounded-lg border-2 border-[var(--canvas-pill-active)] bg-transparent p-1"
         aria-label="Zoom percentage"
         type="number"
         min="5"

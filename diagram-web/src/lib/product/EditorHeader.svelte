@@ -93,7 +93,7 @@
 </script>
 
 <header
-  class="flex min-h-[3.625rem] shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[var(--canvas-menu-line)] bg-card px-2 py-2 text-[var(--canvas-ink)] sm:flex-nowrap sm:px-3">
+  class="relative z-[41] flex min-h-[3.625rem] shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[var(--canvas-menu-line)] bg-card px-2 py-2 text-[var(--canvas-ink)] sm:flex-nowrap sm:px-3">
   <div class="flex min-w-0 flex-1 basis-full items-center gap-2 sm:basis-0">
     <EditorMenu
       {onduplicate}
@@ -176,28 +176,32 @@
       {/each}
     </div>
     <button
-      class={tool}
+      class={[tool, 'canvas-tip']}
       aria-label="Comments"
-      title="Comments"
+      data-tip="Comments"
+      data-tip-side="bottom"
       aria-pressed={commentsOpen}
       onclick={oncomments}><CommentIcon class="size-[22px]" /></button>
     <a
-      class={tool}
+      class={[tool, 'canvas-tip']}
       href={docs.url}
       target="_blank"
       rel="noopener"
       aria-label="Docs"
-      title="How to write this kind of diagram"><DocsIcon class="size-[22px]" /></a>
+      data-tip="How to write this diagram"
+      data-tip-side="bottom"><DocsIcon class="size-[22px]" /></a>
     <button
-      class={tool}
+      class={[tool, 'canvas-tip']}
       aria-label="Versions"
-      title="Versions"
+      data-tip="Version history"
+      data-tip-side="bottom"
       aria-pressed={historyOpen}
       onclick={onhistory}><HistoryIcon class="size-[22px]" /></button>
     <button
-      class={[tool, 'ml-1 bg-[var(--canvas-pill)] hover:bg-[var(--canvas-pill-hover)]']}
+      class={[tool, 'canvas-tip ml-1 bg-[var(--canvas-pill)] hover:bg-[var(--canvas-pill-hover)]']}
       aria-label="Export"
-      title="Export"
+      data-tip="Export"
+      data-tip-side="bottom"
       onclick={onexport}><DownloadIcon class="size-5" /></button>
     {#if role === 'owner'}
       <button

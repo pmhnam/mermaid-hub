@@ -1,5 +1,11 @@
 /** Pictures shown in a diagram: checking them before use, and taking them along in an export. */
 
+import { base } from '$app/paths';
+
+/** A picture that is always there, to start with. */
+export const samplePicture = (): string =>
+  new URL(`${base}/images/sample-picture.svg`, window.location.href).href;
+
 const cache = new Map<string, Promise<string | null>>();
 
 const toDataUrl = (blob: Blob): Promise<string> =>

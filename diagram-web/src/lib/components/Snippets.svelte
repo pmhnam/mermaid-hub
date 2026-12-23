@@ -33,7 +33,7 @@
       {#if open.value}<CloseIcon class="size-5" />{:else}<OpenIcon class="size-5" />{/if}
     </button>
     {#if open.value}
-      <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+      <div class="thin-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         {#each groups as { items, title } (`${type} ${title}`)}
           <h3 class="mt-4 mb-2 text-[13px] font-medium text-muted-foreground first:mt-1">
             {title}

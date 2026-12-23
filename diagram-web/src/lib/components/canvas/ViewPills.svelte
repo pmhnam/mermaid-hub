@@ -10,7 +10,6 @@
   import LeftIcon from '~icons/material-symbols/arrow-back-rounded';
   import RightIcon from '~icons/material-symbols/arrow-forward-rounded';
   import UpIcon from '~icons/material-symbols/arrow-upward-rounded';
-  import CheckIcon from '~icons/material-symbols/check-rounded';
   import AutoIcon from '~icons/material-symbols/vertical-align-center-rounded';
   import ManualIcon from '~icons/material-symbols/drag-pan-rounded';
   import LayoutToolbar from '../LayoutToolbar.svelte';
@@ -23,6 +22,27 @@
     { icon: UpIcon, label: 'Bottom to top', value: 'BT' },
     { icon: RightIcon, label: 'Left to right', value: 'LR' },
     { icon: LeftIcon, label: 'Right to left', value: 'RL' }
+  ];
+  const placements: {
+    description: string;
+    icon: Component;
+    label: string;
+    value: 'auto' | 'manual';
+    warning?: string;
+  }[] = [
+    {
+      description: 'Nodes are positioned automatically as you add them.',
+      icon: AutoIcon,
+      label: 'Auto',
+      value: 'auto'
+    },
+    {
+      description: 'You place and move nodes freely.',
+      icon: ManualIcon,
+      label: 'Manual',
+      value: 'manual',
+      warning: 'Switching back to Auto resets your choices.'
+    }
   ];
   const current = $derived(
     directions.find((option) => option.value === model.direction?.value) ?? directions[0]
@@ -62,7 +82,8 @@
     <Popover.Content
       align="end"
       portalProps={{ to: portalTo() }}
-      class="canvas-panel max-h-[80vh] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto p-3">
+      sideOffset={8}
+      class="canvas-panel thin-scroll max-h-[80vh] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto p-4">
       <ThemePanel {model} />
     </Popover.Content>
   </Popover.Root>
@@ -81,18 +102,20 @@
         <span class="hidden @min-[50rem]:inline">{current.label}</span>
         <CurrentIcon class="size-[18px]" />
       </Popover.Trigger>
-      <Popover.Content align="end" portalProps={{ to: portalTo() }} class="canvas-panel w-48 p-1">
+      <Popover.Content
+        align="end"
+        sideOffset={8}
+        portalProps={{ to: portalTo() }}
+        class="canvas-panel w-[17.25rem] space-y-2 p-4">
+        <h2 class="canvas-title">Direction</h2>
         {#each directions as option (option.value)}
           {@const Icon = option.icon}
           <Popover.Close
-            class="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-muted"
+            class="canvas-option"
             aria-pressed={option.value === model.direction.value}
             onclick={() => {
               if (option.value !== model.direction?.value) model.direction?.set(option.value);
-            }}
-            ><Icon class="size-[18px]" /><span class="flex-1">{option.label}</span
-            >{#if option.value === model.direction.value}<CheckIcon class="size-4" />{/if}
-          </Popover.Close>
+            }}>{option.label}<Icon class="size-5" /></Popover.Close>
         {/each}
       </Popover.Content>
     </Popover.Root>
@@ -104,20 +127,23 @@
         <span class="hidden @min-[50rem]:inline">{manual ? 'Manual' : 'Auto'}</span>
         {#if manual}<ManualIcon class="size-[18px]" />{:else}<AutoIcon class="size-[18px]" />{/if}
       </Popover.Trigger>
-      <Popover.Content align="end" portalProps={{ to: portalTo() }} class="canvas-panel w-64 p-1">
-        {#each [{ description: 'Nodes are arranged automatically as you add them.', icon: AutoIcon, label: 'Auto', value: 'auto' }, { description: 'Nodes stay where you put them. Going back to Auto resets their positions.', icon: ManualIcon, label: 'Manual', value: 'manual' }] as option (option.value)}
+      <Popover.Content
+        align="end"
+        sideOffset={8}
+        portalProps={{ to: portalTo() }}
+        class="canvas-panel w-[17.25rem] space-y-2 p-4">
+        <h2 class="canvas-title">Placement</h2>
+        {#each placements as option (option.value)}
           {@const Icon = option.icon}
           <Popover.Close
-            class="flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-muted"
+            class="canvas-option"
             aria-pressed={manual === (option.value === 'manual')}
-            onclick={() => setPlacement(option.value as 'auto' | 'manual')}
-            ><Icon class="mt-0.5 size-[18px] shrink-0" />
-            <span class="flex-1"
-              >{option.label}<span class="mt-0.5 block text-[11px] leading-4 text-muted-foreground"
-                >{option.description}</span
-              ></span
-            >{#if manual === (option.value === 'manual')}<CheckIcon class="size-4" />{/if}
-          </Popover.Close>
+            onclick={() => setPlacement(option.value)}
+            >{option.label}<Icon class="size-5" />
+            <small
+              >{`${option.description} `}{#if option.warning}<strong>{option.warning}</strong
+                >{/if}</small
+            ></Popover.Close>
         {/each}
       </Popover.Content>
     </Popover.Root>

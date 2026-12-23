@@ -5,10 +5,12 @@ test.describe('Check actions', () => {
     await editPage.toggleActions();
   });
 
-  test('should update markdown code', async ({ editPage }) => {
-    const oldText = await editPage.markdownInput.inputValue();
-    await editPage.typeInEditor('C --> HistoryTest', { bottom: true, newline: true });
-    await expect(editPage.markdownInput).not.toHaveValue(oldText);
+  // Pictures made by a server would send it the diagram. `renderedLinks.test.ts` covers the
+  // links there are when one is set up.
+  test('should not link to a picture server unless one is set up', async ({ editPage, page }) => {
+    await expect(page.getByTestId('download-PNG')).toBeVisible();
+    await expect(editPage.markdownInput).toHaveCount(0);
+    await expect(page.locator('a[href*="mermaid.ink"], a[href*="kroki.io"]')).toHaveCount(0);
   });
 
   test.skip('should load gists from URL', async ({ page }) => {

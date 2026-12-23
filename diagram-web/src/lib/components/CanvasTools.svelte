@@ -23,6 +23,7 @@
   import ArrangeIcon from '~icons/material-symbols/auto-awesome-outline-rounded';
   import SnapIcon from '~icons/material-symbols/grid-guides';
   import CommandIcon from '~icons/material-symbols/keyboard-command-key';
+  import CloseIcon from '~icons/material-symbols/close-rounded';
   import RedoIcon from '~icons/material-symbols/redo-rounded';
   import SearchIcon from '~icons/material-symbols/search-rounded';
   import PresentIcon from '~icons/material-symbols/slideshow-outline-rounded';
@@ -33,6 +34,7 @@
     panZoomState
   }: { editable: boolean; model: CanvasModel; panZoomState: PanZoomState } = $props();
   let input: HTMLInputElement | undefined = $state();
+  let tools: HTMLElement | undefined = $state();
   let text = $state('');
   let entityName = $state('');
   let working = $state(false);
@@ -72,6 +74,11 @@
     arrangeOpen = false;
     void tick().then(() => input?.focus());
   });
+  /** The lists close when the user goes on elsewhere; the properties follow the selection. */
+  const closeLists = (event: PointerEvent) => {
+    if (model.panel !== 'commands' && model.panel !== 'search') return;
+    if (event.target instanceof Node && !tools?.contains(event.target)) model.panel = null;
+  };
   const present = async () => {
     model.presenting = !model.presenting;
     if (model.presenting) {
@@ -283,7 +290,10 @@
   });
 </script>
 
-<div data-canvas-tools class="relative text-sm">
+<!-- Before the canvas, which keeps presses to itself. -->
+<svelte:window onpointerdowncapture={closeLists} />
+
+<div bind:this={tools} data-canvas-tools class="relative text-sm">
   <div
     data-canvas-chrome
     class="canvas-bar flex items-center gap-0.5 p-1"
@@ -291,43 +301,51 @@
     aria-label="Diagram tools">
     {#if editable && !model.presenting}
       <button
-        class="canvas-button"
+        class="canvas-button canvas-tip"
         disabled={!model.canUndo}
-        title="Undo (Ctrl/⌘ Z)"
+        data-tip="Undo (Ctrl/⌘ Z)"
+        data-tip-side="top"
         aria-label="Undo layout"
         onclick={() => model.undo()}><UndoIcon class="size-5" /></button>
       <button
-        class="canvas-button"
+        class="canvas-button canvas-tip"
         disabled={!model.canRedo}
-        title="Redo (Ctrl/⌘ Shift Z)"
+        data-tip="Redo (Ctrl/⌘ Shift Z)"
+        data-tip-side="top"
         aria-label="Redo layout"
         onclick={() => model.undo(true)}><RedoIcon class="size-5" /></button>
       <span class="mx-0.5 h-5 w-px bg-[var(--canvas-bar-border)]"></span>
     {/if}
     {#if !model.presenting}
       <button
-        class="canvas-button"
-        title="Find in diagram"
+        class="canvas-button canvas-tip"
+        data-tip="Find in diagram"
+        data-tip-side="top"
         aria-label="Find in diagram"
         aria-expanded={model.panel === 'search'}
         onclick={() => open('search')}><SearchIcon class="size-5" /></button>
       <button
-        class="canvas-button"
-        title="Commands (Ctrl/⌘ K)"
+        class="canvas-button canvas-tip"
+        data-tip="Commands (Ctrl/⌘ K)"
+        data-tip-side="top"
         aria-label="Commands"
         aria-expanded={model.panel === 'commands'}
         onclick={() => open('commands')}><CommandIcon class="size-[18px]" /></button>
     {/if}
     {#if editable && !model.presenting}
       <button
-        class="canvas-button"
-        title="Snap to grid while dragging"
+        class="canvas-button canvas-tip"
+        data-tip={model.snap
+          ? 'Snap to grid while dragging: on'
+          : 'Snap to grid while dragging: off'}
+        data-tip-side="top"
         aria-label="Snap"
         aria-pressed={model.snap}
         onclick={() => (model.snap = !model.snap)}><SnapIcon class="size-5" /></button>
       {#if model.type.startsWith('er')}<button
-          class="canvas-button"
-          title="Arrange tables with AI"
+          class="canvas-button canvas-tip"
+          data-tip="Arrange tables with AI"
+          data-tip-side="top"
           aria-expanded={arrangeOpen}
           onclick={() => {
             arrangeOpen = !arrangeOpen;
@@ -340,8 +358,9 @@
     {/if}
     {#if !model.presenting}<ZoomMenu {panZoomState} />{/if}
     <button
-      class="canvas-button"
-      title={model.presenting ? 'Exit presentation (Esc)' : 'Present'}
+      class="canvas-button canvas-tip"
+      data-tip={model.presenting ? 'Exit presentation (Esc)' : 'Present'}
+      data-tip-side="top"
       aria-label={model.presenting ? 'Exit presentation' : 'Present'}
       onclick={present}
       ><PresentIcon class="size-5" />{#if model.presenting}Exit{/if}</button>
@@ -349,7 +368,7 @@
   <div class="absolute bottom-full left-0 z-10 mb-2 w-[min(20rem,calc(100cqw-1.5rem))]">
     {#if model.panel}
       <section
-        class="canvas-panel max-h-[min(65cqh,32rem)] w-72 max-w-full space-y-2 overflow-auto p-3"
+        class="canvas-panel thin-scroll max-h-[min(65cqh,32rem)] w-72 max-w-full space-y-2 overflow-auto p-3"
         aria-label={model.panel === 'properties'
           ? 'Selection properties'
           : model.panel === 'commands'
@@ -362,8 +381,10 @@
               : model.panel === 'commands'
                 ? 'Commands'
                 : 'Explore diagram'}</strong
-          ><button class="tool" aria-label="Close canvas panel" onclick={() => (model.panel = null)}
-            >×</button>
+          ><button
+            class="canvas-button -my-1 -mr-1"
+            aria-label="Close canvas panel"
+            onclick={() => (model.panel = null)}><CloseIcon class="size-[18px]" /></button>
         </div>
         {#if model.panel !== 'properties'}
           <input
@@ -373,7 +394,7 @@
             placeholder={model.panel === 'commands'
               ? 'Type a command…'
               : 'Table, field, relationship…'}
-            class="w-full rounded border bg-background p-2 text-sm"
+            class="h-10 w-full rounded-lg border-2 border-[var(--canvas-pill-active)] bg-transparent px-3 text-sm outline-none focus:border-[var(--canvas-teal)]"
             onkeydown={(event) => {
               if (event.key === 'ArrowDown') {
                 event.preventDefault();
@@ -492,7 +513,7 @@
   }
   .tool:hover,
   .result:hover {
-    background: var(--muted);
+    background: var(--canvas-bar-hover);
   }
   .tool:disabled {
     opacity: 0.35;
@@ -501,7 +522,7 @@
     display: block;
     width: 100%;
     text-align: left;
-    padding: 0.45rem;
-    border-radius: 0.25rem;
+    padding: 0.45rem 0.5rem;
+    border-radius: 0.5rem;
   }
 </style>

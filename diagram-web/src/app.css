@@ -49,6 +49,7 @@
     --canvas-pill-hover: hsl(192 36% 84%);
     --canvas-pill-active: hsl(191 34% 77%);
     --canvas-select: hsl(224 78% 48%);
+    --canvas-soft-ink: hsl(250 17% 42%);
     --canvas-solid: hsl(256 28% 20%);
     --canvas-solid-ink: hsl(0 0% 100%);
     --canvas-teal: hsl(191 34% 33%);
@@ -86,6 +87,7 @@
     --canvas-pill-hover: hsl(198 31% 25%);
     --canvas-pill-active: hsl(196 33% 31%);
     --canvas-select: hsl(217 92% 65%);
+    --canvas-soft-ink: hsl(215 22% 72%);
     --canvas-solid: hsl(190 34% 86%);
     --canvas-solid-ink: hsl(253 28% 16%);
     --canvas-teal: hsl(189 36% 68%);
@@ -197,12 +199,160 @@
     cursor: default;
     opacity: 0.45;
   }
-  .canvas-panel {
-    border: 1px solid var(--canvas-bar-border);
-    border-radius: 0.75rem;
-    background: var(--popover);
-    color: var(--popover-foreground);
-    box-shadow: 0 8px 28px hsl(222 40% 20% / 0.18);
+  /* The tools of what is selected, above it. */
+  .canvas-float {
+    border-radius: 1rem;
+    background: var(--canvas-menu);
+    color: var(--canvas-ink);
+    box-shadow: 0 10px 28px hsl(222 40% 20% / 0.16);
+  }
+  .canvas-float .canvas-button:hover:not(:disabled) {
+    background: var(--canvas-pill);
+  }
+  .canvas-float .canvas-button[aria-pressed='true'],
+  .canvas-float .canvas-button[aria-expanded='true'] {
+    background: var(--canvas-pill-hover);
+  }
+  .canvas-title {
+    margin-bottom: 0.75rem;
+    color: var(--canvas-soft-ink);
+    font-size: 0.875rem;
+    font-weight: 400;
+    line-height: 1.25rem;
+  }
+  /* One of a few choices, with its icon at the end and what it does below. */
+  .canvas-option {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    padding: 0.75rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    text-align: left;
+  }
+  .canvas-option:hover:not(:disabled) {
+    background: var(--canvas-bar-hover);
+  }
+  .canvas-option[aria-pressed='true'],
+  .canvas-option[aria-checked='true'] {
+    background: var(--canvas-pill);
+  }
+  .canvas-option:disabled {
+    opacity: 0.45;
+  }
+  .canvas-option small {
+    grid-column: 1 / -1;
+    color: var(--canvas-soft-ink);
+    font-size: 0.8125rem;
+    font-weight: 400;
+    line-height: 1.125rem;
+  }
+  /* The tools along the sides of the canvas. */
+  .canvas-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.25rem;
+  }
+  .canvas-rail .canvas-button {
+    width: 3rem;
+    height: 3rem;
+  }
+  .canvas-rail .canvas-button:hover:not(:disabled),
+  .canvas-rail .canvas-button[aria-expanded='true'] {
+    background: var(--canvas-pill);
+  }
+  @container (max-width: 40rem) or (max-height: 26rem) {
+    .canvas-rail {
+      gap: 0;
+    }
+    .canvas-rail .canvas-button {
+      width: 2.125rem;
+      height: 2.125rem;
+    }
+  }
+  /* The name of a tool, beside it. */
+  .canvas-tip {
+    position: relative;
+  }
+  .canvas-tip::before,
+  .canvas-tip::after {
+    position: absolute;
+    z-index: 10;
+    top: 50%;
+    left: calc(100% + 0.625rem);
+    transform: translateY(-50%);
+    visibility: hidden;
+    pointer-events: none;
+    background: hsl(0 0% 20%);
+    opacity: 0;
+    transition: opacity 0.12s 0.15s;
+  }
+  .canvas-tip::before {
+    width: 0.5rem;
+    height: 0.5rem;
+    transform: translate(-50%, -50%) rotate(45deg);
+    content: '';
+  }
+  .canvas-tip::after {
+    border-radius: 0.25rem;
+    padding: 0.4375rem 0.75rem;
+    color: white;
+    content: attr(data-tip);
+    font-size: 0.875rem;
+    font-weight: 400;
+    line-height: 1.25rem;
+    white-space: nowrap;
+  }
+  .canvas-tip[data-tip-side='left']::before,
+  .canvas-tip[data-tip-side='left']::after {
+    right: calc(100% + 0.625rem);
+    left: auto;
+  }
+  .canvas-tip[data-tip-side='left']::before {
+    transform: translate(50%, -50%) rotate(45deg);
+  }
+  .canvas-tip[data-tip-side='top']::before,
+  .canvas-tip[data-tip-side='bottom']::before {
+    left: 50%;
+  }
+  .canvas-tip[data-tip-side='top']::before {
+    top: -0.625rem;
+  }
+  .canvas-tip[data-tip-side='bottom']::before {
+    top: calc(100% + 0.625rem);
+  }
+  .canvas-tip[data-tip-side='top']::after,
+  .canvas-tip[data-tip-side='bottom']::after {
+    top: auto;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .canvas-tip[data-tip-side='top']::after {
+    bottom: calc(100% + 0.625rem);
+  }
+  .canvas-tip[data-tip-side='bottom']::after {
+    top: calc(100% + 0.625rem);
+  }
+  /* The tools at the left end: a centered tip would run over the edge of the canvas. */
+  [data-canvas-tools] > .canvas-bar > .canvas-tip::after {
+    left: 0;
+    transform: none;
+  }
+  .canvas-tip:focus-visible:not([aria-expanded='true'])::before,
+  .canvas-tip:focus-visible:not([aria-expanded='true'])::after {
+    visibility: visible;
+    opacity: 1;
+  }
+  @media (hover: hover) {
+    .canvas-tip:hover:not([aria-expanded='true'])::before,
+    .canvas-tip:hover:not([aria-expanded='true'])::after {
+      visibility: visible;
+      opacity: 1;
+    }
   }
   .canvas-button {
     display: inline-flex;
@@ -225,7 +375,7 @@
     background: var(--canvas-bar-active);
   }
   .canvas-button:disabled {
-    opacity: 0.35;
+    color: color-mix(in srgb, currentcolor 35%, transparent);
   }
   .canvas-button:focus-visible,
   .canvas-pill:focus-visible,
@@ -237,15 +387,113 @@
     display: grid;
     place-items: center;
     border-radius: 0.5rem;
-    border: 1px solid transparent;
   }
-  .canvas-tile:hover {
-    background: var(--muted);
+  .canvas-tile:hover:not(:disabled) {
+    background: var(--canvas-pill);
   }
-  .canvas-tile[aria-pressed='true'] {
-    border-color: var(--canvas-select);
-    background: color-mix(in srgb, var(--canvas-select) 12%, transparent);
+  .canvas-tile[aria-pressed='true'],
+  .canvas-tile[aria-checked='true'] {
+    background: var(--canvas-pill-hover);
   }
+  .canvas-action {
+    display: inline-flex;
+    height: 2.875rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.625rem;
+    padding: 0 1.25rem;
+    background: var(--canvas-solid);
+    color: var(--canvas-solid-ink);
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+  .canvas-action.soft {
+    background: var(--canvas-pill);
+    color: var(--canvas-ink);
+  }
+  .canvas-action:hover:not(:disabled) {
+    opacity: 0.86;
+  }
+  .canvas-action:disabled {
+    opacity: 0.45;
+  }
+  .canvas-action:focus-visible {
+    outline: 2px solid var(--canvas-select);
+    outline-offset: 2px;
+  }
+  /* A panel beside the canvas: comments and versions. */
+  .side-panel {
+    position: absolute;
+    z-index: 40;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--card);
+    color: var(--canvas-ink);
+  }
+  @media (width >= 48rem) {
+    .side-panel {
+      position: relative;
+      inset: auto;
+      width: 22.25rem;
+      flex-shrink: 0;
+      margin: 0.5rem;
+      border: 2px solid var(--canvas-menu-line);
+      border-radius: 0.75rem;
+    }
+  }
+  .side-panel > header {
+    display: flex;
+    height: 3rem;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0 0.5rem 0 1rem;
+    background: var(--canvas-menu);
+  }
+  .side-panel > header h2 {
+    flex: 1;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+  .thin-scroll::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .thin-scroll::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background: hsl(192 12% 50% / 0.45);
+  }
+  .thin-scroll::-webkit-scrollbar-thumb:hover {
+    background: hsl(192 12% 45% / 0.7);
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    .thin-scroll {
+      scrollbar-width: thin;
+    }
+  }
+}
+
+.canvas-dialog {
+  border: 0;
+  border-radius: 1.25rem;
+  background: var(--card);
+  color: var(--canvas-ink);
+}
+
+/* What opens from a button on the canvas. Outside the layers, to win over the looks that a
+   popover has by default. */
+.canvas-panel {
+  border: 2px solid var(--canvas-menu-line);
+  border-radius: 1rem;
+  background: var(--canvas-menu);
+  color: var(--canvas-ink);
+  box-shadow: 0 10px 28px hsl(222 40% 20% / 0.14);
+}
+
+.monaco-editor .scrollbar > .slider {
+  border-radius: 9999px;
 }
 
 @layer base {

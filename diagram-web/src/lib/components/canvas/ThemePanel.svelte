@@ -12,18 +12,27 @@
   let { model }: { model: CanvasModel } = $props();
 
   type Theme = (typeof MERMAID_THEMES)[number];
-  /** Node fill, border, text and group color of each theme. */
-  const colors: Record<Theme, { fill: string; page: string; stroke: string; text: string }> = {
-    dark: { fill: '#1f2020', page: '#474949', stroke: '#cccccc', text: '#cccccc' },
-    default: { fill: '#ececff', page: '#ffffde', stroke: '#9370db', text: '#333333' },
-    forest: { fill: '#cde498', page: '#cdffb2', stroke: '#13540c', text: '#000000' },
-    neo: { fill: '#ffffff', page: '#ffffff', stroke: '#000000', text: '#333333' },
-    'neo-dark': { fill: '#2a2020', page: '#201f1f', stroke: '#cccccc', text: '#e0dfdf' },
-    neutral: { fill: '#eeeeee', page: '#fcfcfc', stroke: '#999999', text: '#000000' },
-    redux: { fill: '#ffffff', page: '#f9f9fb', stroke: '#28253d', text: '#28253d' },
-    'redux-color': { fill: '#ffffff', page: '#e8f0ff', stroke: '#7c5cff', text: '#28253d' },
-    'redux-dark': { fill: '#111113', page: '#1e1a2e', stroke: '#ffffff', text: '#e0dfdf' },
-    'redux-dark-color': { fill: '#111113', page: '#1e1a2e', stroke: '#a78bfa', text: '#e0dfdf' }
+  const rainbow = 'linear-gradient(90deg, #0042eb, #ff0033)';
+  /** Node fill, border and text of each theme. */
+  const colors: Record<Theme, { fill: string; stroke: string; text: string }> = {
+    dark: { fill: '#1f2020', stroke: '#81868c', text: '#ffffff' },
+    default: { fill: '#ececff', stroke: '#b9a9f0', text: '#28253d' },
+    forest: { fill: '#cde498', stroke: '#8fae62', text: '#1c2b10' },
+    neo: { fill: '#ffffff', stroke: rainbow, text: '#28253d' },
+    'neo-dark': { fill: '#201f1f', stroke: rainbow, text: '#ffffff' },
+    neutral: { fill: '#eeeeee', stroke: '#c4c4c4', text: '#28253d' },
+    redux: { fill: '#ffffff', stroke: '#28253d', text: '#28253d' },
+    'redux-color': {
+      fill: '#ffffff',
+      stroke: 'conic-gradient(#c5b1ff 25%, #ff9a9a 0 50%, #ffb35a 0 75%, #00f0d0 0)',
+      text: '#28253d'
+    },
+    'redux-dark': { fill: '#111113', stroke: '#c9c9cf', text: '#ffffff' },
+    'redux-dark-color': {
+      fill: '#111113',
+      stroke: 'conic-gradient(#c5b1ff 25%, #ff9a9a 0 50%, #ffb35a 0 75%, #00f0d0 0)',
+      text: '#ffffff'
+    }
   };
   const looks = [
     { label: 'Classic', value: 'classic' },
@@ -45,97 +54,97 @@
     ((config.themeVariables as Record<string, unknown> | undefined)?.fontFamily as
       string | undefined) ?? null
   );
+  const dark = $derived(mode.current === 'dark');
   const shownAs = (name: Theme): Theme =>
-    mode.current === 'dark' ? ((darkVariant(name) as Theme | undefined) ?? 'dark') : name;
+    dark ? ((darkVariant(name) as Theme | undefined) ?? 'dark') : name;
   const change = (changes: { path: string[]; value: string | null }[]): void => {
     void model.editDocument(setDocumentConfig({ code: model.code, config: model.config }, changes));
   };
 </script>
 
-<div class="mb-2 flex items-center justify-between">
-  <h2 class="text-xs font-semibold">Theme</h2>
-  <div class="flex rounded-lg border p-0.5" role="group" aria-label="Appearance of the app">
-    {#each [{ Icon: LightIcon, value: 'light' }, { Icon: DarkIcon, value: 'dark' }] as { Icon, value } (value)}
-      <button
-        class={[
-          'grid size-6 place-items-center rounded-md',
-          mode.current === value ? 'bg-[var(--canvas-bar-active)]' : 'hover:bg-muted'
-        ]}
-        title={value === 'light' ? 'Light appearance' : 'Dark appearance'}
-        aria-label={value === 'light' ? 'Light appearance' : 'Dark appearance'}
-        aria-pressed={mode.current === value}
-        onclick={() => setMode(value as 'dark' | 'light')}><Icon class="size-4" /></button>
-    {/each}
-  </div>
+<div class="mb-3 flex items-center justify-between">
+  <h2 class="canvas-title mb-0!">Diagram theme</h2>
+  <button
+    class={[
+      'relative h-5 w-10 rounded-full',
+      dark ? 'bg-[var(--canvas-teal)]' : 'bg-[var(--canvas-pill-hover)]'
+    ]}
+    role="switch"
+    aria-checked={dark}
+    aria-label="Dark appearance"
+    title={dark ? 'Use the light appearance' : 'Use the dark appearance'}
+    onclick={() => setMode(dark ? 'light' : 'dark')}>
+    <span
+      class={[
+        'absolute top-0.5 left-0.5 grid size-4 place-items-center rounded-full bg-white text-[#28253d] transition-transform',
+        dark && 'translate-x-5'
+      ]}
+      >{#if dark}<DarkIcon class="size-3" />{:else}<LightIcon class="size-3.5" />{/if}</span>
+  </button>
 </div>
-<div class="grid grid-cols-5 gap-1.5">
+<div class="grid grid-cols-5 justify-items-center gap-y-2">
   {#each MERMAID_THEMES as name (name)}
     {@const color = colors[shownAs(name)]}
     <button
-      class="canvas-tile gap-1 p-1"
+      class="canvas-tile size-10"
       title={themeName(name)}
       aria-label={themeName(name)}
       aria-pressed={theme === name}
       onclick={() => change([{ path: ['theme'], value: name }])}>
       <span
-        class="grid h-9 w-full place-items-center rounded-md border"
-        style:background-color={color.page}>
-        <span
-          class="grid size-6 place-items-center rounded border-2 text-xs font-bold"
-          style:background-color={color.fill}
-          style:border-color={color.stroke}
-          style:color={color.text}>A</span>
-      </span>
-      <span class="w-full truncate text-center text-[10px] leading-3">{themeName(name)}</span>
+        class="grid size-[21px] place-items-center rounded-[5px] border-2 border-transparent text-xs leading-none font-bold"
+        style:background={`linear-gradient(${color.fill}, ${color.fill}) padding-box, ${color.stroke} border-box`}
+        style:color={color.text}>A</span>
     </button>
   {/each}
 </div>
-{#if mode.current === 'dark'}
-  <p class="mt-1.5 text-[11px] leading-4 text-muted-foreground">
+{#if dark}
+  <p class="mt-2 text-xs leading-4 text-[var(--canvas-soft-ink)]">
     In dark appearance a diagram uses the dark version of its theme.
   </p>
 {/if}
 
 {#if isVisualLayoutSupported(model.type)}
-  <h2 class="mt-3 mb-1.5 text-xs font-semibold">Diagram style</h2>
-  <div class="grid grid-cols-3 gap-1.5">
+  <h2 class="canvas-title mt-6">Diagram style</h2>
+  <div class="flex gap-2">
     {#each looks as option (option.value)}
       <button
-        class="canvas-tile gap-1 px-1 py-2 text-[11px]"
+        class="canvas-tile size-10"
+        title={option.label}
+        aria-label={option.label}
         aria-pressed={look === option.value}
         onclick={() =>
           change([{ path: ['look'], value: option.value === 'classic' ? null : option.value }])}>
-        <svg viewBox="0 0 48 24" class="h-6 w-12" fill="none" stroke="currentColor">
+        <svg viewBox="0 0 24 24" class="size-6" fill="none" stroke="currentColor">
           {#if option.value === 'classic'}
-            <rect x="6" y="4" width="36" height="16" stroke-width="1.5" />
+            <rect x="2.5" y="2.5" width="19" height="19" rx="3.5" stroke-width="1.25" />
           {:else if option.value === 'handDrawn'}
             <path
-              d="M5 5.2C16 3.6 32 5.6 43 4.4 42 10 43.4 15 42.4 20 30 18.8 17 21 6 19.6 6.8 14 4.8 9 6.2 3.8"
-              stroke-width="1.3" />
-            <path
-              d="M6.4 4C18 5.4 30 3.4 42 5M42.6 4c-.8 6 .8 11-.4 16.4M43 19.4C31 20.8 18 18.6 5.4 20.4"
-              stroke-width="1" />
+              d="M5.5 2.6c4-.8 9 .5 13.2-.2 2.2-.2 2.9 1 2.7 3-.4 4.5.6 8.6.1 13.1-.2 2.3-1.3 3.1-3.4 2.9-4.4-.5-8.6.6-12.7.1-2.3-.2-3-1.3-2.8-3.3.4-4.4-.6-8.7-.1-12.7.2-1.9 1-2.6 3-2.9z"
+              stroke-width="1.75" />
+            <path d="M4.3 3.6c5-1.3 10 .4 15.4-.6M20.3 4.5c1 5-.4 10 .7 14.6" stroke-width="1.25" />
           {:else}
-            <rect x="6" y="4" width="36" height="16" rx="4" stroke-width="2.2" />
+            <rect x="3" y="3" width="18" height="18" rx="3.5" stroke-width="2.25" />
           {/if}
         </svg>
-        {option.label}
       </button>
     {/each}
   </div>
 {/if}
 
-<h2 class="mt-3 mb-1.5 text-xs font-semibold">Font</h2>
-<div class="flex flex-wrap gap-1.5">
+<h2 class="canvas-title mt-6">Diagram font</h2>
+<div class="flex justify-between">
   {#each fonts as option (option.label)}
     <button
-      class="canvas-tile border-border px-2 py-1 text-xs"
-      style:font-family={option.value ?? undefined}
+      class="canvas-tile size-10 text-xl"
+      style:font-family={option.value ?? '"Trebuchet MS", Verdana, Arial, sans-serif'}
+      title={option.label}
+      aria-label={option.label}
       aria-pressed={font === option.value}
       onclick={() =>
         change([
           { path: ['fontFamily'], value: option.value },
           { path: ['themeVariables', 'fontFamily'], value: option.value }
-        ])}>{option.label}</button>
+        ])}>Aa</button>
   {/each}
 </div>

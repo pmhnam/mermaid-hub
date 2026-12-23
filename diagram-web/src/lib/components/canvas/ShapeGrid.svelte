@@ -16,18 +16,17 @@
 </script>
 
 {#each SHAPE_CATEGORIES as category (category)}
-  <h3 class="mt-2 mb-1 px-1 text-[11px] font-semibold text-muted-foreground first:mt-0">
-    {category}
-  </h3>
-  <div class="grid grid-cols-6 gap-0.5">
+  <h3 class="canvas-title mx-1 mt-6 first:mt-0">{category}</h3>
+  <div class="grid grid-cols-6">
     {#each ALL_SHAPES.filter((shape) => shape.category === category) as shape (shape.id)}
       <button
-        class={['canvas-tile h-9', ongrab && 'cursor-grab touch-none']}
+        class={['canvas-tile h-10', ongrab && 'cursor-grab touch-none']}
         title={shape.label}
         aria-label={shape.label}
         aria-pressed={value === undefined ? undefined : value === shape.id}
         onpointerdown={(event) => ongrab?.(event, shape.id)}
-        onclick={() => onpick(shape.id)}><ShapeIcon shape={shape.id} class="h-6 w-8" /></button>
+        onclick={() => onpick(shape.id)}
+        ><ShapeIcon shape={shape.id} class="h-[23px] w-[31px]" /></button>
     {/each}
   </div>
 {/each}

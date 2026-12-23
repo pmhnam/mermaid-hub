@@ -194,6 +194,29 @@ describe('flowchart adapter', () => {
     expect(() => run(SAMPLE, { id: 'A', image: next, type: 'setNodeImage' })).toThrow('no picture');
   });
 
+  it('changes the height of a picture and keeps its proportions', () => {
+    const { text } = run('flowchart TD', {
+      image: 'https://a.b/c.png',
+      label: 'h: 1',
+      type: 'addNode'
+    });
+    const id = [...parse(text).nodes.keys()][0];
+    const sized = run(text, { height: 240, id, type: 'setNodeImageHeight' }).text;
+    expect(parse(sized).nodes.get(id)?.imageHeight).toBe(240);
+    expect(sized).toMatch(/h: 240\b/);
+    expect(sized.match(/constraint: "on"/g)).toHaveLength(1);
+    expect(parse(sized).nodes.get(id)?.label).toBe('h: 1');
+    const bare = 'flowchart TD\n  A@{ img: "https://a.b/c.png", label: "Office" }';
+    expect(run(bare, { height: 99.6, id: 'A', type: 'setNodeImageHeight' }).text).toBe(
+      'flowchart TD\n  A@{ img: "https://a.b/c.png", label: "Office", h: 100, constraint: "on" }'
+    );
+    for (const height of [15, 2001, Number.NaN])
+      expect(() => run(text, { height, id, type: 'setNodeImageHeight' })).toThrow('between');
+    expect(() => run(SAMPLE, { height: 50, id: 'A', type: 'setNodeImageHeight' })).toThrow(
+      'no picture'
+    );
+  });
+
   it('addEdge and duplicateNode', () => {
     const added = run(SAMPLE, { type: 'addEdge', from: 'E', to: 'A' });
     expect(added.text.endsWith('    E --> A\n')).toBe(true);

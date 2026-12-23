@@ -6,7 +6,8 @@ import {
   readStyle,
   renumberLinkStyles,
   setDirectionStatement,
-  setStyle
+  setStyle,
+  styleActions
 } from './styles';
 import { applyEdits } from './textEdits';
 import type { StylePatch } from './types';
@@ -22,6 +23,18 @@ const style = (
 };
 
 describe('style statements', () => {
+  it('offers only colors where the syntax takes nothing else', () => {
+    const lines = scanLines('classDiagram\n  class A');
+    const op = (patch: StylePatch) => ({ patch, type: 'style' });
+    const panels = (onlyColors: boolean) =>
+      styleActions(lines, 0, ['A'], op, { onlyColors }).map(
+        ({ label, panel }) => [label, panel && 'onlyColors' in panel && panel.onlyColors] as const
+      );
+    expect(panels(true)).toContainEqual(['Text color', true]);
+    expect(panels(true)).toContainEqual(['Border', true]);
+    expect(panels(false)).toContainEqual(['Text style', false]);
+  });
+
   it('splits properties without breaking colour functions', () => {
     expect(parseStyleProps('fill:rgb(1, 2, 3), stroke:#333,stroke-dasharray:5 5')).toStrictEqual({
       fill: 'rgb(1, 2, 3)',

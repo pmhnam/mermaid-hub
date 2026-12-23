@@ -536,11 +536,17 @@ export function describe(ref: ElementRef, model: ClassModel): ElementDescription
             op: (target) => ({ type: 'addRelation', a: c.name, b: target.id })
           }
         },
-        ...styleActions<ClassOp>(model.lines, model.headerIndex, [c.name], (patch) => ({
-          names: [c.name],
-          patch,
-          type: 'setClassStyle'
-        })),
+        ...styleActions<ClassOp>(
+          model.lines,
+          model.headerIndex,
+          [c.name],
+          (patch) => ({
+            names: [c.name],
+            patch,
+            type: 'setClassStyle'
+          }),
+          { onlyColors: true }
+        ),
         {
           id: 'delete',
           icon: 'delete',
@@ -629,11 +635,17 @@ export function describeMany(ids: string[], model: ClassModel): ElementDescripti
   const names = ids.filter((id) => model.classes.has(id));
   if (names.length < 2) return null;
   return {
-    actions: styleActions<ClassOp>(model.lines, model.headerIndex, names, (patch) => ({
+    actions: styleActions<ClassOp>(
+      model.lines,
+      model.headerIndex,
       names,
-      patch,
-      type: 'setClassStyle'
-    })),
+      (patch) => ({
+        names,
+        patch,
+        type: 'setClassStyle'
+      }),
+      { onlyColors: true }
+    ),
     title: `${names.length} classes`
   };
 }

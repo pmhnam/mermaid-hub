@@ -4,6 +4,7 @@
   import CloseIcon from '~icons/material-symbols/close-rounded';
   import RefreshIcon from '~icons/material-symbols/refresh-rounded';
   import SearchIcon from '~icons/material-symbols/search-rounded';
+  import SendIcon from '~icons/material-symbols/send-outline-rounded';
   import { auth } from './auth.svelte';
   import type { DiagramComment } from './types';
   let {
@@ -90,50 +91,43 @@
 </script>
 
 {#if open}
-  <div
-    class="absolute inset-0 z-40 flex flex-col border-l bg-card text-card-foreground md:relative md:inset-auto md:w-80 md:shrink-0"
-    role="dialog"
-    aria-label="Comments">
-    <header class="flex h-12 shrink-0 items-center gap-1 border-b pr-2 pl-4">
-      <h2 class="flex-1 text-sm font-semibold">Comments</h2>
+  <div class="side-panel" role="dialog" aria-label="Comments">
+    <header>
+      <h2>Comments</h2>
       <button class="canvas-button" title="Refresh" aria-label="Refresh" onclick={load}
-        ><RefreshIcon class="size-[18px]" /></button>
+        ><RefreshIcon class="size-5" /></button>
       <button class="canvas-button" title="Close" aria-label="Close" onclick={() => (open = false)}
-        ><CloseIcon class="size-[18px]" /></button>
+        ><CloseIcon class="size-5" /></button>
     </header>
-    <div class="space-y-2 px-3 pt-3 pb-2">
-      <div
-        class="flex rounded-lg bg-muted p-0.5 text-xs font-medium"
-        role="group"
-        aria-label="Show">
+    <div class="space-y-2 p-2">
+      <label
+        class="flex h-11 items-center gap-2 rounded-lg border-2 border-[var(--canvas-pill-active)] px-3 focus-within:border-[var(--canvas-teal)]">
+        <SearchIcon class="size-5 text-[var(--canvas-soft-ink)]" />
+        <input
+          class="min-w-0 flex-1 bg-transparent text-sm outline-none"
+          type="search"
+          aria-label="Search comments"
+          placeholder="Search"
+          bind:value={query} />
+      </label>
+      <div class="flex gap-1 text-[13px] font-medium" role="group" aria-label="Show">
         {#each [false, true] as value (value)}
           <button
-            class={['flex-1 rounded-md py-1.5', resolved === value && 'bg-background shadow-sm']}
+            class="flex-1 rounded-md py-1.5 hover:bg-[var(--canvas-bar-hover)] aria-pressed:bg-[var(--canvas-pill)]"
             aria-pressed={resolved === value}
             onclick={() => (resolved = value)}
             >{value ? 'Resolved' : 'Open'}{#if !value && openCount}<span
-                class="ml-1 text-muted-foreground">{openCount}</span
+                class="ml-1 text-[var(--canvas-soft-ink)]">{openCount}</span
               >{/if}</button>
         {/each}
       </div>
-      {#if comments.length > 3}
-        <label class="flex h-8 items-center gap-2 rounded-lg border px-2 text-xs">
-          <SearchIcon class="size-4 text-muted-foreground" />
-          <input
-            class="min-w-0 flex-1 bg-transparent outline-none"
-            type="search"
-            placeholder="Search comments"
-            aria-label="Search comments"
-            bind:value={query} />
-        </label>
-      {/if}
     </div>
-    <div class="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 pb-3">
+    <div class="thin-scroll min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-3">
       {#if !loaded && !error}<p class="p-2 text-sm text-muted-foreground" role="status">
           Loading comments…
         </p>{/if}
       {#each shown as comment (comment.id)}
-        <article class="rounded-xl border p-3">
+        <article class="rounded-lg border-2 border-[var(--canvas-menu-line)] p-3">
           <div class="flex items-center gap-2 text-xs">
             <span
               class="grid size-6 shrink-0 place-items-center rounded-full bg-[var(--canvas-bar-active)] text-[11px] font-semibold uppercase"
@@ -188,7 +182,7 @@
         </p>{/if}
     </div>
     <form
-      class="space-y-2 border-t p-3"
+      class="border-t-2 border-[var(--canvas-menu-line)] p-2"
       onsubmit={(event) => {
         event.preventDefault();
         void mutate(async () => {
@@ -204,22 +198,28 @@
             aria-label="Remove comment target"
             onclick={() => (target = undefined)}>×</button>
         </p>{/if}
-      <textarea
-        bind:this={input}
-        aria-label="Comment"
-        disabled={busy}
-        class="block h-20 w-full resize-none rounded-lg border bg-background p-2.5 text-sm"
-        bind:value={body}
-        maxlength="4000"
-        required
-        placeholder="Add a comment"
-        onkeydown={(event) => {
-          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey))
-            event.currentTarget.form?.requestSubmit();
-        }}></textarea>
-      {#if error}<p role="alert" class="text-sm text-destructive">{error}</p>{/if}
-      <Button type="submit" size="sm" class="w-full" disabled={busy || !body.trim()}
-        >Post comment</Button>
+      <div class="flex items-end gap-1">
+        <textarea
+          bind:this={input}
+          aria-label="Comment"
+          disabled={busy}
+          class="thin-scroll block max-h-40 min-h-10 min-w-0 flex-1 resize-none [field-sizing:content] bg-transparent px-2 py-2.5 text-sm outline-none"
+          bind:value={body}
+          maxlength="4000"
+          required
+          placeholder="Add a comment"
+          onkeydown={(event) => {
+            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey))
+              event.currentTarget.form?.requestSubmit();
+          }}></textarea>
+        <button
+          type="submit"
+          class="canvas-button h-10! w-10"
+          title="Post comment"
+          aria-label="Post comment"
+          disabled={busy || !body.trim()}><SendIcon class="size-5" /></button>
+      </div>
+      {#if error}<p role="alert" class="p-1 text-sm text-destructive">{error}</p>{/if}
     </form>
   </div>
 {/if}

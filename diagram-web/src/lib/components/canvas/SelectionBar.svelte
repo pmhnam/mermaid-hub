@@ -56,13 +56,15 @@
   <span class="max-w-40 truncate px-2 text-xs font-medium"
     >{model.selected.length > 1 ? `${model.nodeIds.length} nodes selected` : name}</span>
   <button
-    class="canvas-button"
-    title="Fit selection"
+    class="canvas-button canvas-tip"
+    data-tip="Fit selection"
+    data-tip-side="top"
     aria-label="Fit selection"
     onclick={() => model.camera.fitSelection()}><FitIcon class="size-[18px]" /></button>
   <button
-    class="canvas-button"
-    title="Show only related nodes"
+    class="canvas-button canvas-tip"
+    data-tip="Show only related nodes"
+    data-tip-side="top"
     aria-label="Related"
     aria-pressed={model.focusDepth > 0}
     onclick={() => model.focus(model.focusDepth === 1 ? 0 : 1)}
@@ -73,16 +75,18 @@
       >{model.focusDepth === 2 ? '1 level' : '2 levels'}</button
     ><button class="canvas-button text-xs" onclick={() => model.focus(0)}>Show all</button>{/if}
   <button
-    class="canvas-button"
-    title="Properties (F2)"
+    class="canvas-button canvas-tip"
+    data-tip="Properties (F2)"
+    data-tip-side="top"
     aria-label="Properties"
     aria-pressed={model.panel === 'properties'}
     onclick={() => {
       model.panel = model.panel === 'properties' ? null : 'properties';
     }}><PropertiesIcon class="size-[18px]" /></button>
   {#if onComment}<button
-      class="canvas-button"
-      title="Comment"
+      class="canvas-button canvas-tip"
+      data-tip="Comment"
+      data-tip-side="top"
       aria-label="Comment"
       onclick={() => onComment?.(model.nodeIds[0])}><CommentIcon class="size-[18px]" /></button
     >{/if}
@@ -96,15 +100,17 @@
     <span class="mx-0.5 h-5 w-px bg-[var(--canvas-bar-border)]"></span>
     {#each alignments as { icon: Icon, label, mode } (mode)}
       <button
-        class="canvas-button"
-        title={label}
+        class="canvas-button canvas-tip"
+        data-tip={label}
+        data-tip-side="top"
         aria-label={label}
         onclick={() => model.align(mode)}><Icon class="size-[18px]" /></button>
     {/each}
   {/if}
   <button
-    class="canvas-button"
-    title="Clear selection (Esc)"
+    class="canvas-button canvas-tip"
+    data-tip="Clear selection (Esc)"
+    data-tip-side="top"
     aria-label="Clear selection"
     onclick={() => model.select()}><CloseIcon class="size-[18px]" /></button>
 </div>

@@ -43,7 +43,7 @@ for (const [database, source] of [
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
       .toContain('FOREIGN KEY');
     const downloadEvent = page.waitForEvent('download');
-    await dialog.getByRole('button', { name: 'Download SQL', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Export', exact: true }).click();
     const download = await downloadEvent;
     expect(download.suggestedFilename()).toMatch(/\.sql$/);
     await expect(dialog.getByLabel('SQL preview')).toHaveValue(
