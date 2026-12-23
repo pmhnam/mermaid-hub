@@ -6,6 +6,7 @@
 import {
   addHitArea,
   appendStatements,
+  drawnNodes,
   findHeaderIndex,
   mark,
   removeOrReplaceLines,
@@ -485,12 +486,8 @@ export const direction = (model: StateModel): DirectionControl<StateOp> | null =
   }));
 
 export function bind(svg: SVGSVGElement, model: StateModel): void {
-  const prefix = `${svg.id}-state-`;
-  svg.querySelectorAll('g.node').forEach((el) => {
-    if (!el.id.startsWith(prefix)) return;
-    const id = el.id.slice(prefix.length).replace(/-\d+$/, '');
+  for (const [el, id] of drawnNodes(svg, `${svg.id}-state-`))
     if (model.states.has(id)) mark(el, 'state', id);
-  });
 
   const paths = [...svg.querySelectorAll('path[data-edge="true"]')];
   if (paths.length !== model.transitions.length) return;

@@ -158,6 +158,16 @@ export const unquoteLabel = (raw: string): string => {
   return value.replaceAll('#quot;', '"');
 };
 
+/**
+ * Groups Mermaid drew for the nodes whose element id starts with `prefix`, with the id each
+ * has in the code. The class is no guide: it is `node`, `rough-node` in the hand-drawn look,
+ * and `icon-shape` or `image-shape` for nodes that show an icon or a picture.
+ */
+export const drawnNodes = (svg: SVGSVGElement, prefix: string): [element: Element, id: string][] =>
+  [...svg.querySelectorAll('g[id]:not(.cluster, .statediagram-cluster)')]
+    .filter((element) => element.id.startsWith(prefix))
+    .map((element) => [element, element.id.slice(prefix.length).replace(/-\d+$/, '')]);
+
 /** Mark an SVG element as the visual representation of a model element. */
 export const mark = (
   element: Element | null | undefined,

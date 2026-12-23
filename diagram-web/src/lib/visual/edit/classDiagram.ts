@@ -6,6 +6,7 @@
 import {
   addHitArea,
   appendStatements,
+  drawnNodes,
   findHeaderIndex,
   insertAfterLine,
   mark,
@@ -644,12 +645,9 @@ export const direction = (model: ClassModel): DirectionControl<ClassOp> | null =
   }));
 
 export function bind(svg: SVGSVGElement, model: ClassModel): void {
-  const prefix = `${svg.id}-classId-`;
-  svg.querySelectorAll('g.node').forEach((el) => {
-    if (!el.id.startsWith(prefix)) return;
-    const name = el.id.slice(prefix.length).replace(/-\d+$/, '');
+  for (const [el, name] of drawnNodes(svg, `${svg.id}-classId-`)) {
     const c = model.classes.get(name);
-    if (!c) return;
+    if (!c) continue;
     mark(el, 'class', name);
     const title = el.querySelector('g.label-group');
     if (title) title.setAttribute('data-ve-part', 'name');
@@ -668,7 +666,7 @@ export function bind(svg: SVGSVGElement, model: ClassModel): void {
       if (els.length !== members.length) continue;
       els.forEach((memberEl, i) => mark(memberEl, 'member', memberId(name, members[i].index)));
     }
-  });
+  }
 
   const paths = [...svg.querySelectorAll('path[data-edge="true"]')];
   if (paths.length !== model.relations.length) return;

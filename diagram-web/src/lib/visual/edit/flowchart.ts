@@ -9,6 +9,7 @@
 import {
   addHitArea,
   appendStatements,
+  drawnNodes,
   findHeaderIndex,
   mark,
   quoteLabel,
@@ -1749,12 +1750,8 @@ export function describe(
 // ---------------------------------------------------------------------------
 
 export function bind(svg: SVGSVGElement, model: FlowchartModel): void {
-  const prefix = `${svg.id}-flowchart-`;
-  svg.querySelectorAll('g.node').forEach((el) => {
-    if (!el.id.startsWith(prefix)) return;
-    const id = el.id.slice(prefix.length).replace(/-\d+$/, '');
+  for (const [el, id] of drawnNodes(svg, `${svg.id}-flowchart-`))
     if (model.nodes.has(id)) mark(el, 'node', id);
-  });
   svg.querySelectorAll('g.cluster').forEach((el) => {
     const id = el.id.startsWith(`${svg.id}-`) ? el.id.slice(svg.id.length + 1) : el.id;
     if (!model.groups.has(id)) return;
