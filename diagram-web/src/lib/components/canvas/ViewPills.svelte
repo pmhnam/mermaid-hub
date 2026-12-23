@@ -2,6 +2,8 @@
   /** Theme, layout, direction and placement of the whole diagram, above the canvas. */
   import * as Popover from '$/components/ui/popover';
   import type { CanvasModel, FlowDirection } from '$/visual/canvasModel.svelte';
+  import { themeName } from '$/util/themeName';
+  import { documentConfig } from '$/visual/documentEdits';
   import { emptyVisualLayout, isVisualLayoutSupported } from '$/visual/layout';
   import type { Component } from 'svelte';
   import DownIcon from '~icons/material-symbols/arrow-downward-rounded';
@@ -9,7 +11,7 @@
   import RightIcon from '~icons/material-symbols/arrow-forward-rounded';
   import UpIcon from '~icons/material-symbols/arrow-upward-rounded';
   import CheckIcon from '~icons/material-symbols/check-rounded';
-  import AutoIcon from '~icons/material-symbols/auto-awesome-outline-rounded';
+  import AutoIcon from '~icons/material-symbols/vertical-align-center-rounded';
   import ManualIcon from '~icons/material-symbols/drag-pan-rounded';
   import LayoutToolbar from '../LayoutToolbar.svelte';
   import ThemePanel from './ThemePanel.svelte';
@@ -24,6 +26,12 @@
   ];
   const current = $derived(
     directions.find((option) => option.value === model.direction?.value) ?? directions[0]
+  );
+  const theme = $derived(
+    themeName(
+      (documentConfig({ code: model.code, config: model.config }).theme as string | undefined) ??
+        'default'
+    )
   );
   const movable = $derived(isVisualLayoutSupported(model.type));
   const manual = $derived(model.layout.mode === 'manual');
@@ -43,16 +51,13 @@
 <div
   data-canvas-chrome
   data-testid="preview-toolbar"
-  class="flex min-h-[2.6875rem] max-w-full items-center gap-1.5"
+  class="flex max-w-full items-center gap-2"
   role="group"
   aria-label="Diagram appearance">
   <Popover.Root>
-    <Popover.Trigger
-      class="canvas-bar canvas-button px-2.5"
-      aria-label="Choose theme"
-      title="Theme">
-      <span class="theme-ring size-4 rounded-full"></span>
-      <span class="hidden @min-[56rem]:inline">Theme</span>
+    <Popover.Trigger class="canvas-pill" aria-label="Choose theme" title="Theme">
+      <span class="hidden @min-[50rem]:inline">{theme} theme</span>
+      <span class="theme-ring size-[18px] rounded-full"></span>
     </Popover.Trigger>
     <Popover.Content
       align="end"
@@ -72,12 +77,9 @@
   {#if model.direction}
     {@const CurrentIcon = current.icon}
     <Popover.Root>
-      <Popover.Trigger
-        class="canvas-bar canvas-button px-2.5"
-        aria-label="Choose direction"
-        title="Direction">
+      <Popover.Trigger class="canvas-pill" aria-label="Choose direction" title="Direction">
+        <span class="hidden @min-[50rem]:inline">{current.label}</span>
         <CurrentIcon class="size-[18px]" />
-        <span class="hidden @min-[56rem]:inline">{current.label}</span>
       </Popover.Trigger>
       <Popover.Content align="end" portalProps={{ to: portalTo() }} class="canvas-panel w-48 p-1">
         {#each directions as option (option.value)}
@@ -98,12 +100,9 @@
 
   {#if movable}
     <Popover.Root>
-      <Popover.Trigger
-        class="canvas-bar canvas-button px-2.5"
-        aria-label="Choose placement"
-        title="Placement">
+      <Popover.Trigger class="canvas-pill" aria-label="Choose placement" title="Placement">
+        <span class="hidden @min-[50rem]:inline">{manual ? 'Manual' : 'Auto'}</span>
         {#if manual}<ManualIcon class="size-[18px]" />{:else}<AutoIcon class="size-[18px]" />{/if}
-        <span class="hidden @min-[56rem]:inline">{manual ? 'Manual' : 'Auto'}</span>
       </Popover.Trigger>
       <Popover.Content align="end" portalProps={{ to: portalTo() }} class="canvas-panel w-64 p-1">
         {#each [{ description: 'Nodes are arranged automatically as you add them.', icon: AutoIcon, label: 'Auto', value: 'auto' }, { description: 'Nodes stay where you put them. Going back to Auto resets their positions.', icon: ManualIcon, label: 'Manual', value: 'manual' }] as option (option.value)}
@@ -127,7 +126,16 @@
 
 <style>
   .theme-ring {
-    background: conic-gradient(#ff5c8a, #ffb84d, #5ad19a, #4aa8ff, #9b7bff, #ff5c8a);
-    mask: radial-gradient(circle, transparent 38%, #000 42%);
+    background: conic-gradient(
+      #ffc700,
+      #ff7a1a,
+      #f0324a,
+      #c22ed0,
+      #3c5bff,
+      #19a7e0,
+      #33c36b,
+      #ffc700
+    );
+    mask: radial-gradient(circle closest-side, transparent 72%, #000 76%);
   }
 </style>

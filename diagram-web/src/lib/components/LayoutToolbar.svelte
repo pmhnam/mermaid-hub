@@ -9,6 +9,7 @@
   import { cn } from '$lib/utils';
   import AccountTreeIcon from '~icons/material-symbols/account-tree-outline-rounded';
   import CheckIcon from '~icons/material-symbols/check-rounded';
+  import BranchIcon from '~icons/mdi/source-branch';
   import KeyboardArrowDownIcon from '~icons/material-symbols/keyboard-arrow-down-rounded';
 
   let {
@@ -64,16 +65,16 @@
         ? 'Layout is read-only'
         : 'Choose automatic layout'}
     class={pill
-      ? 'canvas-bar canvas-button px-2.5'
+      ? 'canvas-pill'
       : cn(
           buttonVariants({ variant: 'outline', size: 'sm' }),
           'gap-1.5 bg-background px-2 shadow-sm',
           compact ? 'h-10' : 'h-8'
         )}>
-    <AccountTreeIcon class={pill ? 'size-[18px]' : undefined} />
-    <span class={pill ? 'hidden @min-[56rem]:inline' : compact ? 'hidden sm:inline' : undefined}
+    {#if !pill}<AccountTreeIcon />{/if}
+    <span class={pill ? 'hidden @min-[50rem]:inline' : compact ? 'hidden sm:inline' : undefined}
       >{selected === 'elk' ? 'Adaptive' : 'Hierarchical'}</span>
-    {#if !pill}<KeyboardArrowDownIcon class="size-4" />{/if}
+    {#if pill}<BranchIcon class="size-[18px]" />{:else}<KeyboardArrowDownIcon class="size-4" />{/if}
   </Popover.Trigger>
   <Popover.Content
     side={pill ? 'bottom' : 'top'}

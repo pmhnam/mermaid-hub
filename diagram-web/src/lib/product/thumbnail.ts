@@ -1,6 +1,7 @@
 import { render } from '$/util/mermaid';
 import { diagramForAppearance } from '$/util/diagramAppearance';
 import type { VisualLayout } from '$/visual/layout';
+import { embedPictures, picturesOf } from '$/visual/pictures';
 import type { MermaidConfig } from 'mermaid';
 import { getSvgDimensions } from './export';
 import { drawingFromSvg } from './offscreenDrawing';
@@ -43,6 +44,7 @@ const draw = async (
     drawing.setAttribute('width', String(width));
     drawing.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
     drawing.style.maxWidth = '';
+    embedPictures(drawing, await picturesOf(drawing));
     const text = new XMLSerializer().serializeToString(drawing);
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`;
   } finally {

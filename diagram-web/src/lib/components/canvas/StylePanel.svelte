@@ -15,7 +15,7 @@
     panel
   }: {
     onop: (op: EditOp) => void;
-    panel: Exclude<EditPanel, { kind: 'shapes' }>;
+    panel: Exclude<EditPanel, { kind: 'image' | 'shapes' }>;
   } = $props();
 
   const property = $derived(panel.property ?? 'fill');

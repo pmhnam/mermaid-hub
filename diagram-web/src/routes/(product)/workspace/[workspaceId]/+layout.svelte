@@ -22,7 +22,7 @@
   import type { Diagram, WorkspaceTree } from '$lib/product/types';
   import { base } from '$app/paths';
   import { page } from '$app/state';
-  import { afterNavigate, goto } from '$app/navigation';
+  import { goto } from '$app/navigation';
   import { onMount, type Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import ChevronRight from '~icons/material-symbols/chevron-right-rounded';
@@ -41,14 +41,9 @@
   let tree = $state<WorkspaceTree | null>(null);
   let error = $state('');
   let sidebarOpen = $state(false);
-  // The list of diagrams is open while choosing one, and out of the way while editing.
-  let sidebarCollapsed = $state(Boolean(page.params.diagramId));
-  let wasEditing = Boolean(page.params.diagramId);
-  afterNavigate(() => {
-    const editing = Boolean(page.params.diagramId);
-    if (editing !== wasEditing) sidebarCollapsed = editing;
-    wasEditing = editing;
-  });
+  let sidebarCollapsed = $state(false);
+  /** The editor has the whole window, and a menu of its own. */
+  const editing = $derived(Boolean(page.params.diagramId));
   let sqlImportOpen = $state(false);
   let mcpOpen = $state(false);
   const importSchema = async (code: string, title: string) => {
@@ -163,7 +158,7 @@
     }
   };
 
-  const duplicate = async (source: Diagram): Promise<void> => {
+  const duplicate = async (source: Diagram): Promise<string | undefined> => {
     error = '';
     try {
       const copy = await auth.api.createDiagram(params.workspaceId, {
@@ -175,6 +170,7 @@
       if (source.visualLayout)
         await auth.api.updateDiagram(copy.id, { visualLayout: source.visualLayout });
       await loadTree();
+      return copy.id;
     } catch (caught) {
       error = caught instanceof ApiError ? caught.message : 'Unable to duplicate this diagram.';
     }
@@ -277,7 +273,7 @@
 </svelte:head>
 
 <div class="flex h-dvh overflow-hidden bg-background text-foreground">
-  {#if sidebarOpen}
+  {#if sidebarOpen && !editing}
     <button
       class="fixed inset-0 z-20 bg-slate-950/40 md:hidden"
       aria-label="Close workspace navigation"
@@ -286,7 +282,8 @@
 
   <aside
     class={[
-      'fixed inset-y-0 left-0 z-30 flex w-[17rem] shrink-0 flex-col overflow-x-hidden border-r bg-card text-card-foreground transition-[transform,width] md:relative md:translate-x-0',
+      'fixed inset-y-0 left-0 z-30 w-[17rem] shrink-0 flex-col overflow-x-hidden border-r bg-card text-card-foreground transition-[transform,width] md:relative md:translate-x-0',
+      editing ? 'hidden' : 'flex',
       sidebarCollapsed ? 'md:w-16' : 'md:w-[17rem]',
       sidebarOpen ? 'translate-x-0' : '-translate-x-full'
     ]}>
@@ -489,7 +486,10 @@
 
   <main class="flex min-w-0 flex-1 flex-col">
     <div
-      class="flex h-14 shrink-0 items-center border-b bg-background/95 px-3 backdrop-blur md:hidden">
+      class={[
+        'h-14 shrink-0 items-center border-b bg-background/95 px-3 backdrop-blur md:hidden',
+        editing ? 'hidden' : 'flex'
+      ]}>
       <Button
         variant="ghost"
         size="icon"

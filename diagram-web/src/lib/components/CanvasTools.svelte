@@ -17,6 +17,8 @@
   import { emptyVisualLayout } from '$/visual/layout';
   import ArrangePanel from './ArrangePanel.svelte';
   import ShortcutsDialog from './canvas/ShortcutsDialog.svelte';
+  import ZoomMenu from './canvas/ZoomMenu.svelte';
+  import type { PanZoomState } from '$/util/panZoom';
   import { MERMAID_THEMES } from '$/constants';
   import ArrangeIcon from '~icons/material-symbols/auto-awesome-outline-rounded';
   import SnapIcon from '~icons/material-symbols/grid-guides';
@@ -25,7 +27,11 @@
   import SearchIcon from '~icons/material-symbols/search-rounded';
   import PresentIcon from '~icons/material-symbols/slideshow-outline-rounded';
   import UndoIcon from '~icons/material-symbols/undo-rounded';
-  let { model, editable }: { model: CanvasModel; editable: boolean } = $props();
+  let {
+    editable,
+    model,
+    panZoomState
+  }: { editable: boolean; model: CanvasModel; panZoomState: PanZoomState } = $props();
   let input: HTMLInputElement | undefined = $state();
   let text = $state('');
   let entityName = $state('');
@@ -327,11 +333,12 @@
             arrangeOpen = !arrangeOpen;
             model.panel = null;
           }}
-          ><ArrangeIcon class="size-[18px]" /><span class="hidden @min-[56rem]:inline"
+          ><ArrangeIcon class="size-[18px]" /><span class="sr-only @min-[80rem]:not-sr-only"
             >AI Arrange</span
-          ><span class="sr-only @min-[56rem]:hidden">AI Arrange</span></button
+          ></button
         >{/if}
     {/if}
+    {#if !model.presenting}<ZoomMenu {panZoomState} />{/if}
     <button
       class="canvas-button"
       title={model.presenting ? 'Exit presentation (Esc)' : 'Present'}
@@ -339,10 +346,10 @@
       onclick={present}
       ><PresentIcon class="size-5" />{#if model.presenting}Exit{/if}</button>
   </div>
-  <div class="absolute top-full left-0 z-10 mt-2 w-[min(20rem,calc(100cqw-1.5rem))]">
+  <div class="absolute bottom-full left-0 z-10 mb-2 w-[min(20rem,calc(100cqw-1.5rem))]">
     {#if model.panel}
       <section
-        class="canvas-panel max-h-[min(65vh,32rem)] w-72 max-w-full space-y-2 overflow-auto p-3"
+        class="canvas-panel max-h-[min(65cqh,32rem)] w-72 max-w-full space-y-2 overflow-auto p-3"
         aria-label={model.panel === 'properties'
           ? 'Selection properties'
           : model.panel === 'commands'

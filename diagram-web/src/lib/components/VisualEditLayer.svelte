@@ -14,6 +14,7 @@
   import type { CanvasModel, FlowDirection } from '$/visual/canvasModel.svelte';
   import { renameLayoutNode } from '$/visual/documentEdits';
   import { applyVisualLayout } from '$/visual/drag';
+  import { previewUpdates } from '$/util/previewUpdates.svelte';
   import { adapterFor } from '$/visual/edit';
   import { applyEdits, EditError } from '$/visual/edit/textEdits';
   import type {
@@ -30,6 +31,7 @@
   import CodeIcon from '~icons/material-symbols/code';
   import ConnectIcon from '~icons/material-symbols/trending-flat';
   import EditGlyph from './canvas/EditGlyph.svelte';
+  import ImagePicker from './canvas/ImagePicker.svelte';
   import InsertToolbar from './canvas/InsertToolbar.svelte';
   import ShapeGrid from './canvas/ShapeGrid.svelte';
   import StylePanel from './canvas/StylePanel.svelte';
@@ -457,7 +459,7 @@
     if (selection && revealIn > 0 && --revealIn === 0) reveal(selection);
     if (selection && editing) {
       // Follow the text being edited: the diagram may still be settling (re-layout, pan/zoom).
-      const element = partElement(selection, editing.part);
+      const element = partElement(selection, editing.part) ?? captionOf(selection);
       const rect = element ? relativeRect(element) : next;
       if (!sameRect(editing.rect, rect)) editing.rect = rect;
     }
@@ -651,7 +653,9 @@
     if (!op || !adapter || !bound || busy) return false;
     if (!options.keepPanel) openMenu = null;
     if (locked) {
-      model.message = 'Fix the syntax error in the code to keep editing on the diagram.';
+      model.message = previewUpdates.pending
+        ? 'Update the drawing to keep editing on it.'
+        : 'Fix the syntax error in the code to keep editing on the diagram.';
       return false;
     }
     // The drawing is about to be replaced; its elements no longer match the code.
@@ -847,10 +851,17 @@
   // Inline text editing
   // ---------------------------------------------------------------------------
 
+  /** The text below a picture, so that the field does not cover the picture itself. */
+  const captionOf = (target: ElementRef): Element | undefined => {
+    const element = primaryElement(target);
+    const caption = element?.querySelector('image') && element.querySelector('.label');
+    return caption && caption.getBoundingClientRect().width > 0 ? caption : undefined;
+  };
+
   const startEdit = (): void => {
     const text = description?.text;
     if (!text || !selection || locked) return;
-    const rect = partElement(selection, text.part);
+    const rect = partElement(selection, text.part) ?? captionOf(selection);
     const fallback = rectOf(selection);
     if (!rect && !fallback) return;
     committing = false;
@@ -1063,8 +1074,8 @@
     {#if description && box && !model.presenting}
       <div
         class={[
-          'absolute rounded-lg border-2 border-[var(--canvas-select)]',
-          groupDescription && 'border-dashed',
+          'absolute border-2 border-[var(--canvas-select)]',
+          groupDescription ? 'border-dashed' : outlined && 'element-frame',
           !outlined && 'hidden'
         ]}
         style:left={`${box.left - 5}px`}
@@ -1104,7 +1115,8 @@
               class={[
                 'canvas-panel pointer-events-auto absolute z-20 max-h-[min(24rem,60vh)] overflow-y-auto',
                 openAction.menu ? 'min-w-44 p-1' : 'p-3',
-                openAction.panel && (openAction.panel.kind === 'shapes' ? 'w-72' : 'w-64')
+                openAction.panel &&
+                  (['image', 'shapes'].includes(openAction.panel.kind) ? 'w-72' : 'w-64')
               ]}
               style:left={`${panelAt.left}px`}
               style:top={`${panelAt.top}px`}
@@ -1123,6 +1135,9 @@
               {:else if openAction.panel?.kind === 'shapes'}
                 {@const { op, value } = openAction.panel}
                 <ShapeGrid {value} onpick={(shape) => run(op(shape))} />
+              {:else if openAction.panel?.kind === 'image'}
+                {@const { op, value } = openAction.panel}
+                <ImagePicker {value} submitLabel="Change picture" onpick={(url) => run(op(url))} />
               {:else if openAction.panel}
                 <h2 class="mb-3 text-xs font-semibold">{openAction.panel.title}</h2>
                 <StylePanel
@@ -1150,9 +1165,9 @@
           {/if}
           {#if description.quickAdd}
             <button
-              class="pointer-events-auto absolute grid size-7 -translate-x-1/2 touch-none place-items-center rounded-full bg-[var(--canvas-select)] text-white shadow-md hover:brightness-110"
+              class="add"
               style:left={`${box.left + box.width / 2}px`}
-              style:top={`${box.top + box.height + 10}px`}
+              style:top={`${box.top + box.height + 22}px`}
               title={connectAction
                 ? `${description.quickAdd.label} · drag to connect`
                 : description.quickAdd.label}
@@ -1161,7 +1176,7 @@
               onclick={() => {
                 if (!linkDragged) void run(description.quickAdd?.op);
                 linkDragged = false;
-              }}><AddIcon class="size-5" /></button>
+              }}><AddIcon /></button>
           {/if}
         {/if}
       {/if}
@@ -1195,14 +1210,16 @@
   .handle {
     pointer-events: auto;
     position: absolute;
-    width: 0.875rem;
-    height: 0.875rem;
+    width: 0.625rem;
+    height: 0.625rem;
     transform: translate(-50%, -50%);
     touch-action: none;
     cursor: crosshair;
-    border: 2px solid var(--canvas-select);
     border-radius: 9999px;
-    background: var(--background);
+    background: var(--canvas-select);
+    transition:
+      width 0.1s,
+      height 0.1s;
   }
   .handle::after {
     position: absolute;
@@ -1210,6 +1227,52 @@
     content: '';
   }
   .handle:hover {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+  /* A dot that opens up into a button, which it always is without a mouse to point with. */
+  .add {
+    pointer-events: auto;
+    position: absolute;
+    display: grid;
+    width: 0.75rem;
+    height: 0.75rem;
+    transform: translate(-50%, -50%);
+    touch-action: none;
+    place-items: center;
+    border-radius: 9999px;
     background: var(--canvas-select);
+    color: white;
+    transition:
+      width 0.1s,
+      height 0.1s;
+  }
+  .add::after {
+    position: absolute;
+    inset: -0.625rem;
+    content: '';
+  }
+  .add :global(svg) {
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+  }
+  .add:hover,
+  .add:focus-visible {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+  .add:hover :global(svg),
+  .add:focus-visible :global(svg) {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .add {
+      width: 1.75rem;
+      height: 1.75rem;
+    }
+    .add :global(svg) {
+      opacity: 1;
+    }
   }
 </style>

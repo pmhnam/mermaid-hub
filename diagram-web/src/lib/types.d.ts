@@ -115,6 +115,8 @@ export interface EditorProps {
     config: Y.Text;
     readOnly: boolean;
   };
+  /** Text to put into the code as if it was typed, so it can be undone in the editor. */
+  insertionRequest?: SourceInsertionRequest;
   onUpdate: (text: string) => void;
   selectionRequest?: SourceSelectionRequest;
 }
@@ -127,4 +129,11 @@ export interface SourceRange {
 
 export interface SourceSelectionRequest extends SourceRange {
   id: number;
+}
+
+/** Replaces the range in `sourceCode` with `text`, then selects `select` in the result. */
+export interface SourceInsertionRequest extends SourceSelectionRequest {
+  select: SourceRange;
+  sourceCode: string;
+  text: string;
 }

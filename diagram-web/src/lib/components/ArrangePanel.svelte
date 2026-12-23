@@ -164,7 +164,7 @@
 
 <section
   aria-label="AI Arrange ERD"
-  class="mt-2 max-h-[75vh] w-[min(36rem,calc(100vw-3rem))] space-y-3 overflow-auto rounded-lg border bg-background p-3 shadow-lg">
+  class="max-h-[min(75vh,calc(100cqh-5rem))] w-[min(36rem,calc(100vw-3rem))] space-y-3 overflow-auto rounded-lg border bg-background p-3 shadow-lg">
   <div class="flex items-center justify-between">
     <strong>AI Arrange ERD</strong><button aria-label="Close Arrange" onclick={close}>×</button>
   </div>

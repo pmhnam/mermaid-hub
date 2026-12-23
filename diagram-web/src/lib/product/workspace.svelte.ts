@@ -6,7 +6,8 @@ import type { Diagram, WorkspaceTree } from './types';
 export interface WorkspaceContext {
   readonly tree: WorkspaceTree | null;
   create: (kind: 'diagram' | 'folder', folderId?: string) => void;
-  duplicate: (diagram: Diagram) => Promise<void>;
+  /** Resolves with the id of the copy, or nothing when it could not be made. */
+  duplicate: (diagram: Diagram) => Promise<string | undefined>;
   importSql: () => void;
   manage: (kind: 'diagram' | 'folder', id: string) => void;
   reload: () => Promise<void>;

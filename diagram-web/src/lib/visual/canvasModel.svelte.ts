@@ -471,7 +471,9 @@ export class CanvasModel {
         : { nodes: after.visualLayout?.mode === 'manual', renamed };
       if (!this.options.document(before, after)) {
         this.keep = undefined;
-        throw new Error('The diagram changed. Reopen properties and retry.');
+        throw new Error(
+          'The code has changed since this was drawn. Try again once the drawing is up to date.'
+        );
       }
       this.message = '';
       this.documents.push({ after, before, carriesLayout });

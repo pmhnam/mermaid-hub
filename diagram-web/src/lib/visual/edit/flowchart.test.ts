@@ -176,6 +176,24 @@ describe('flowchart adapter', () => {
     expect([...model.nodes.keys()]).toStrictEqual(['A', 'B', 'C', 'D']);
   });
 
+  it('adds a picture, keeps it in a copy and changes its address', () => {
+    const image = 'https://example.com/a.png';
+    const { text } = run('flowchart TD', { image, label: 'Office', type: 'addNode' });
+    const id = [...parse(text).nodes.keys()][0];
+    const node = parse(text).nodes.get(id);
+    expect(node?.image).toBe(image);
+    expect(node?.label).toBe('Office');
+    const copied = run(text, { id, type: 'duplicateNode' }).text;
+    expect([...parse(copied).nodes.values()].map((found) => found.image)).toStrictEqual([
+      image,
+      image
+    ]);
+    const next = 'https://example.com/b.png';
+    const changed = run(text, { id, image: next, type: 'setNodeImage' }).text;
+    expect(changed).toBe(text.replace(image, next));
+    expect(() => run(SAMPLE, { id: 'A', image: next, type: 'setNodeImage' })).toThrow('no picture');
+  });
+
   it('addEdge and duplicateNode', () => {
     const added = run(SAMPLE, { type: 'addEdge', from: 'E', to: 'A' });
     expect(added.text.endsWith('    E --> A\n')).toBe(true);

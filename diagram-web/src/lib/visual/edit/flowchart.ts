@@ -63,6 +63,9 @@ interface AtBlock {
   bodyEnd: number;
   bodyStart: number;
   end: number;
+  image?: string;
+  imageEnd?: number;
+  imageStart?: number;
   label: string | null;
   labelEnd?: number;
   labelStart?: number;
@@ -162,6 +165,8 @@ interface OtherStatement {
 interface FlowNode {
   hasShape: boolean;
   id: string;
+  /** Address of the picture shown instead of a shape. */
+  image?: string;
   label: string;
   refs: PlacedRef[];
   shape: string;
@@ -208,7 +213,7 @@ export type ArrowKind =
   'arrow' | 'arrow-both' | 'circle' | 'circle-both' | 'cross' | 'cross-both' | 'none';
 
 export type FlowchartOp =
-  | { group?: string; label?: string; shape?: string; type: 'addNode' }
+  | { group?: string; image?: string; label?: string; shape?: string; type: 'addNode' }
   | { from: string; label?: string; shape?: string; type: 'addConnectedNode' }
   | { ids: string[]; type: 'deleteNodes' }
   | { ids: string[]; patch: StylePatch; type: 'setNodeStyle' }
@@ -225,6 +230,7 @@ export type FlowchartOp =
   | { id: string; type: 'duplicateNode' }
   | { id: string; label: string; type: 'setNodeLabel' }
   | { id: string; shape: string; type: 'setNodeShape' }
+  | { id: string; image: string; type: 'setNodeImage' }
   | { id: string; type: 'deleteNode' }
   | { from: string; to: string; type: 'addEdge' }
   | { index: number; label: string; type: 'setEdgeLabel' }
@@ -340,6 +346,12 @@ function parseAtBlock(source: string, at: number, to: number): AtBlock | null {
     block.labelStart = valueStart;
     block.labelEnd = valueStart + label[2].trimEnd().length;
     block.label = unquoteLabel(label[2]);
+  }
+  const image = /(^|[,\s])img\s*:\s*("[^"]*"|'[^']*'|[^\s,}]+)/.exec(body);
+  if (image) {
+    block.imageStart = bodyStart + image.index + image[0].length - image[2].length;
+    block.imageEnd = block.imageStart + image[2].length;
+    block.image = image[2].replaceAll(/^["']|["']$/g, '');
   }
   return block;
 }
@@ -618,6 +630,7 @@ export function parse(source: string): FlowchartModel {
         for (const def of [ref.shape, ref.at]) {
           if (!def) continue;
           if (def.label !== null && def.label !== undefined) node.label = def.label;
+          if ('image' in def && def.image) node.image = def.image;
           if (def.shape) {
             node.shape = def.shape;
             node.hasShape = true;
@@ -670,6 +683,8 @@ function wrapLabel(shapeId: string, label: string): string {
 
 const atBlock = (name: string, label: string): string =>
   `@{ shape: ${name}, label: ${quoteLabel(label)} }`;
+const imageBlock = (url: string, label: string): string =>
+  `@{ img: "${url}", label: ${quoteLabel(label)}, pos: "b", h: 160, constraint: "on" }`;
 
 // ---------------------------------------------------------------------------
 // Links: `<-->`, `-.->`, `==o` ...
@@ -1080,7 +1095,8 @@ export function apply(source: string, model: FlowchartModel, op: FlowchartOp): E
   switch (op.type) {
     case 'addNode': {
       const id = uniqueId(nodeIds(model), 'n');
-      const statement = `${id}${wrapLabel(op.shape || 'rect', op.label || 'New node')}`;
+      const label = op.label || 'New node';
+      const statement = `${id}${op.image ? imageBlock(op.image, label) : wrapLabel(op.shape || 'rect', label)}`;
       return {
         edits: addStatements(model, op.group ? getGroup(op.group) : undefined, [statement]),
         select: { kind: 'node', id },
@@ -1106,7 +1122,7 @@ export function apply(source: string, model: FlowchartModel, op: FlowchartOp): E
       const shape = shapeById(node.shape) ? node.shape : 'rect';
       const style = readStyle(lines, headerIndex, op.id);
       const added = addStatements(model, groupOf(model, op.id), [
-        `${id}${wrapLabel(shape, node.label)}`
+        `${id}${node.image ? imageBlock(node.image, node.label) : wrapLabel(shape, node.label)}`
       ]);
       return {
         edits: Object.keys(style).length
@@ -1185,6 +1201,13 @@ export function apply(source: string, model: FlowchartModel, op: FlowchartOp): E
       }
       const at = isBracketShape(shape) ? ref.idEnd : ref.end;
       return { edits: [{ start: at, end: at, text: wrapLabel(shape.id, node.label) }] };
+    }
+
+    case 'setNodeImage': {
+      const block = getNode(op.id).refs.findLast((ref) => ref.at?.image)?.at;
+      if (block?.imageStart === undefined || block.imageEnd === undefined)
+        throw new EditError('This node has no picture.');
+      return { edits: [{ start: block.imageStart, end: block.imageEnd, text: `"${op.image}"` }] };
     }
 
     case 'setNodeStyle': {
@@ -1460,21 +1483,28 @@ export function palette(): PaletteItem<FlowchartOp>[] {
   return [
     {
       caption: 'Shape',
-      icon: 'shape',
+      icon: 'shapes',
       id: 'shape',
       label: 'Add shape',
       picker: { kind: 'shapes', op: (shape) => newShape(shape) }
     },
     {
-      caption: 'Text',
-      icon: 'text',
+      caption: 'Text box',
+      icon: 'textBox',
       id: 'text',
       label: 'Add text',
       op: { label: 'Text', shape: 'text', type: 'addNode' }
     },
     {
+      caption: 'Image',
+      icon: 'image',
+      id: 'image',
+      label: 'Add image',
+      picker: { kind: 'image', op: (image) => ({ image, label: 'Picture', type: 'addNode' }) }
+    },
+    {
       caption: 'Icon',
-      icon: 'emoji',
+      icon: 'cloud',
       id: 'icon',
       label: 'Add icon',
       picker: {
@@ -1483,8 +1513,8 @@ export function palette(): PaletteItem<FlowchartOp>[] {
       }
     },
     {
-      caption: 'Group',
-      icon: 'group',
+      caption: 'Subgraph',
+      icon: 'subgraph',
       id: 'group',
       label: 'Add group',
       op: { type: 'addGroup' }
@@ -1578,17 +1608,29 @@ export function describe(
     const first = node.refs[0];
     return {
       actions: [
-        {
-          id: 'shape',
-          icon: 'shape',
-          label: 'Change shape',
-          panel: {
-            kind: 'shapes',
-            op: (shape) => ({ type: 'setNodeShape', id: node.id, shape }),
-            title: 'Change shape',
-            value: node.shape
-          }
-        },
+        node.image
+          ? {
+              id: 'image',
+              icon: 'image',
+              label: 'Change image',
+              panel: {
+                kind: 'image',
+                op: (image) => ({ type: 'setNodeImage', id: node.id, image }),
+                title: 'Change image',
+                value: node.image
+              }
+            }
+          : {
+              id: 'shape',
+              icon: 'shape',
+              label: 'Change shape',
+              panel: {
+                kind: 'shapes',
+                op: (shape) => ({ type: 'setNodeShape', id: node.id, shape }),
+                title: 'Change shape',
+                value: node.shape
+              }
+            },
         ...stylingFor(model, [node.id]),
         {
           id: 'connect',

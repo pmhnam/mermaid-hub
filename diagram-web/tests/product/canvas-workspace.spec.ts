@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { setDarkMode } from './editor';
 
 test('preserves the rendered canvas on editor toggle and supports themes, versions and comments', async ({
   page,
@@ -39,15 +40,15 @@ test('preserves the rendered canvas on editor toggle and supports themes, versio
   const id = await svg.getAttribute('id');
   const transform = await viewport.getAttribute('transform');
   await page.getByRole('button', { name: 'Hide code', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Edit code', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show code', exact: true })).toBeVisible();
   await expect(svg).toHaveAttribute('id', id ?? '');
   await expect(svg.locator('.svg-pan-zoom_viewport')).toHaveAttribute('transform', transform ?? '');
-  await page.getByRole('button', { name: 'Edit code', exact: true }).click();
+  await page.getByRole('button', { name: 'Show code', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Hide code', exact: true })).toBeVisible();
   await expect(svg).toHaveAttribute('id', id ?? '');
   await expect(svg.locator('.svg-pan-zoom_viewport')).toHaveAttribute('transform', transform ?? '');
 
-  await page.getByLabel('Appearance', { exact: true }).last().selectOption('dark');
+  await setDarkMode(page, true);
   await expect(page.locator('html')).toHaveClass(/dark/);
   await page.getByRole('button', { name: 'Share', exact: true }).click();
   const dialog = page.getByRole('dialog');
@@ -58,7 +59,7 @@ test('preserves the rendered canvas on editor toggle and supports themes, versio
     .evaluate((el) => getComputedStyle(el).backgroundColor);
   await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('share-dark.png') });
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await page.getByLabel('Appearance', { exact: true }).last().selectOption('light');
+  await setDarkMode(page, false);
   await page.getByRole('button', { name: 'Share', exact: true }).click();
   expect(
     await dialog
@@ -153,7 +154,13 @@ test('preserves the rendered canvas on editor toggle and supports themes, versio
   await dialog.getByRole('button', { name: 'Delete comment', exact: true }).click();
   await expect(dialog.getByText('Please review the SKU key.', { exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await page.getByLabel('Appearance', { exact: true }).last().selectOption('system');
+  // Following the system is chosen on the dashboard, and the editor keeps to it.
+  const editorUrl = page.url();
+  await page.goto(`/workspace/${workspaceId}`);
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await page.getByRole('button', { name: 'System', exact: true }).click();
+  await page.goto(editorUrl);
+  await expect(svg).toBeVisible();
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveClass(/dark/);
   await page.emulateMedia({ colorScheme: 'light' });

@@ -1,8 +1,7 @@
 <script lang="ts">
-  /** Things drawn over the canvas itself: context menu, minimap and alignment guides. */
+  /** Things drawn over the canvas itself: context menu and alignment guides. */
   import type { CanvasViewport } from '$/util/panZoom';
   import type { CanvasModel } from '$/visual/canvasModel.svelte';
-  import CanvasMinimap from '../CanvasMinimap.svelte';
 
   let { editable, model }: { editable: boolean; model: CanvasModel } = $props();
   let viewport = $state<CanvasViewport>();
@@ -71,7 +70,6 @@
         }}>Reset positions</button
       >{/if}
   </div>{/if}
-{#if !model.presenting}<CanvasMinimap {model} />{/if}
 {#if viewport && (model.guides.x !== undefined || model.guides.y !== undefined)}
   <svg
     class="pointer-events-none absolute inset-x-0 z-10 w-full"

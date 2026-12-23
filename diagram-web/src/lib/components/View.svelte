@@ -3,6 +3,7 @@
   import type { SourceRange } from '$lib/types';
   import { recordRenderTime, shouldRefreshView } from '$/util/autoSync';
   import { PanZoomState } from '$/util/panZoom';
+  import { previewUpdates } from '$/util/previewUpdates.svelte';
   import { renderAndPlaceDiagram } from '$/util/renderView';
   import { updateCodeStore, validatedState } from '$/util/state.svelte';
   import { saveStatistics } from '$/util/stats';
@@ -25,6 +26,7 @@
   import SelectionBar from './canvas/SelectionBar.svelte';
   import ViewControls from './canvas/ViewControls.svelte';
   import ViewPills from './canvas/ViewPills.svelte';
+  import CanvasMinimap from './CanvasMinimap.svelte';
   import CanvasTools from './CanvasTools.svelte';
   import LayoutToolbar from './LayoutToolbar.svelte';
   import VisualEditLayer from './VisualEditLayer.svelte';
@@ -43,10 +45,16 @@
     onComment,
     onFullScreen,
     onLayoutChange,
+    bottomEnd,
+    bottomStart,
     controls = false,
     fullScreenHref,
     toolbarStart
   }: {
+    /** In the bottom right corner of the canvas. */
+    bottomEnd?: Snippet;
+    /** In the bottom left corner of the canvas, next to the tools. */
+    bottomStart?: Snippet;
     /** Show the toolbars for moving around the canvas. */
     controls?: boolean;
     editable?: boolean;
@@ -81,8 +89,10 @@
   let renderedAppearance: 'light' | 'dark' | undefined;
   let removeVisualDragging: (() => void) | undefined;
   let waitForFontAwesomeToLoad: FontAwesome['waitForFontAwesomeToLoad'] | undefined = $state();
+  let answeredUpdates = previewUpdates.requested;
   const canvas = new CanvasModel(() => panZoomState, {
     document: (before, after) => {
+      if (previewUpdates.pending) return false;
       if (onDocumentChange) return onDocumentChange(before, after);
       if (
         validatedState.current.code !== before.code ||
@@ -141,8 +151,29 @@
     }
   };
 
-  const handleStateChange = async (state: ValidatedState, appearance: 'light' | 'dark') => {
+  /**
+   * While Auto-Update is off the drawing keeps the code it was made from. Changes made on the
+   * canvas itself are drawn right away: the canvas already knows them.
+   */
+  const heldBack = (
+    state: ValidatedState,
+    { auto, requested }: { auto: boolean; requested: number }
+  ): ValidatedState => {
+    const asked = requested !== answeredUpdates;
+    answeredUpdates = requested;
+    const current = canvas.svg && !rough ? canvas : { code, config };
+    const behind = state.code !== current.code || state.mermaid !== current.config;
+    previewUpdates.pending = behind && hasRenderedDiagram && !auto && !asked;
+    return previewUpdates.pending ? { ...state, code, error: undefined, mermaid: config } : state;
+  };
+
+  const handleStateChange = async (
+    latest: ValidatedState,
+    appearance: 'light' | 'dark',
+    updates: { auto: boolean; requested: number }
+  ) => {
     if (disposed) return;
+    const state = heldBack(latest, updates);
     const startTime = Date.now();
     if (state.error !== undefined) {
       if (errorTimer) clearTimeout(errorTimer);
@@ -274,7 +305,12 @@
       }
     } catch (error_) {
       console.error('view fail', error_);
-      error = error_ instanceof Error ? error_ : new Error(String(error_));
+      error =
+        error_ instanceof DOMException && error_.name === 'EncodingError'
+          ? new Error('A picture in this diagram could not be loaded. Check its address.')
+          : error_ instanceof Error
+            ? error_
+            : new Error(String(error_));
     }
     const renderTime = Date.now() - startTime;
     saveStatistics({ code, diagramType, isRough: state.rough, renderTime });
@@ -300,8 +336,9 @@
   $effect(() => {
     const state = validatedState.current;
     const appearance = mode.current === 'dark' ? 'dark' : 'light';
+    const updates = { auto: previewUpdates.auto, requested: previewUpdates.requested };
     pendingStateChange = pendingStateChange.then(() =>
-      handleStateChange(state, appearance).catch(() => undefined)
+      handleStateChange(state, appearance, updates).catch(() => undefined)
     );
   });
 
@@ -333,7 +370,7 @@
   class:canvas-presenting={canvas.presenting}
   ondblclick={handleDoubleClick}
   class={[
-    'relative h-full w-full [container-type:inline-size]',
+    'relative h-full w-full [container-type:size]',
     shouldShowGrid && `grid-bg-${mode.current}`
   ]}>
   <div id="container" bind:this={container} class="absolute inset-0 overflow-hidden"></div>
@@ -342,7 +379,7 @@
       model={canvas}
       root={container}
       enabled={editable}
-      locked={validatedState.current.error !== undefined}
+      locked={validatedState.current.error !== undefined || previewUpdates.pending}
       {onSourceSelect} />
     {#if showsTools}<CanvasOverlay model={canvas} {editable} />{/if}
   {/if}
@@ -350,7 +387,6 @@
     class="pointer-events-none absolute inset-x-3 top-3 z-30 flex flex-wrap items-start justify-between gap-2">
     <div class="pointer-events-auto flex items-start gap-2">
       {#if !canvas.presenting}{@render toolbarStart?.()}{/if}
-      {#if showsTools}<CanvasTools model={canvas} {editable} />{/if}
     </div>
     {#if editable && hasRenderedDiagram && !canvas.presenting}
       <div class="pointer-events-auto ml-auto max-w-full">
@@ -369,13 +405,38 @@
     {/if}
   </div>
   {#if controls && hasRenderedDiagram}
-    <div class={['absolute right-3 z-20', editable ? 'top-28 @min-[44rem]:top-16' : 'top-3']}>
+    <div class="absolute top-1/2 right-3 z-20 -translate-y-1/2">
       <ViewControls {panZoomState} {fullScreenHref} {onFullScreen} />
     </div>
   {/if}
+  <div class="absolute bottom-3 left-3 z-30 flex max-w-[calc(100%-1.5rem)] items-end gap-2">
+    {#if showsTools}<CanvasTools model={canvas} {editable} {panZoomState} />{/if}
+    {#if !canvas.presenting}{@render bottomStart?.()}{/if}
+  </div>
+  {#if !canvas.presenting && (bottomEnd || (showsTools && !rough))}
+    <div class="absolute right-3 bottom-3 z-20 flex flex-col items-end gap-2">
+      {#if showsTools}<CanvasMinimap model={canvas} />{/if}
+      {@render bottomEnd?.()}
+    </div>
+  {/if}
   {#if !rough && hasRenderedDiagram && (showsTools || editable)}
+    <!-- On one line with the tools and the minimap where that fits, and above them elsewhere. -->
     <div
-      class="pointer-events-none absolute inset-x-3 bottom-14 z-30 flex flex-col items-center gap-2 @min-[52rem]:bottom-3 @min-[52rem]:px-52">
+      class={[
+        'pointer-events-none absolute inset-x-3 bottom-16 z-30 flex flex-col items-center gap-2 @min-[76rem]:bottom-3 @min-[76rem]:px-80',
+        bottomStart
+          ? '@min-[64rem]:bottom-3 @min-[64rem]:pr-48 @min-[64rem]:pl-[26rem]'
+          : '@min-[54rem]:bottom-3 @min-[54rem]:pr-36 @min-[54rem]:pl-[19rem]'
+      ]}>
+      {#if previewUpdates.pending}
+        <p
+          class="canvas-panel pointer-events-auto flex items-center gap-3 px-3 py-2 text-xs"
+          role="status">
+          Auto-Update is off: the drawing is behind the code.<button
+            class="rounded px-1 font-medium text-[var(--canvas-select)] hover:underline"
+            onclick={() => previewUpdates.update()}>Update</button>
+        </p>
+      {/if}
       {#if canvas.message}
         <p
           class="canvas-panel pointer-events-auto flex max-w-md items-center gap-2 px-3 py-2 text-xs"
@@ -390,7 +451,7 @@
         <SelectionBar model={canvas} {editable} {onComment} />
       {:else if onSourceSelect && !canvas.presenting}
         <p
-          class="hidden max-w-full rounded-full border bg-background/90 px-3 py-1 text-center text-xs text-muted-foreground @min-[64rem]:block">
+          class="hidden max-w-full rounded-full bg-background/90 px-3 py-1 text-center text-xs text-muted-foreground @min-[76rem]:block">
           {hint}
         </p>
       {/if}
@@ -418,9 +479,10 @@
   #view:fullscreen {
     background-color: var(--background);
   }
-  #view :global(.canvas-selected > rect),
-  #view :global(.canvas-selected > polygon),
-  #view :global(.canvas-selected .basic.label-container) {
+  /* One selected element has a frame around it while editing, and needs no second one. */
+  #view:not(:has(:global(.element-frame))) :global(.canvas-selected > rect),
+  #view:not(:has(:global(.element-frame))) :global(.canvas-selected > polygon),
+  #view:not(:has(:global(.element-frame))) :global(.canvas-selected .basic.label-container) {
     stroke: var(--canvas-select) !important;
     stroke-width: 3px !important;
   }
@@ -478,13 +540,16 @@
   .source-navigation :global(.edgeLabel .label[data-source-start]:hover) {
     text-decoration: underline;
   }
-  .grid-bg-light {
-    background-size: 30px 30px;
-    background-image: radial-gradient(circle, #e4e4e48c 2px, #0000 2px);
-  }
-
+  /* Dots, with a plus sign at every other place of every other row. */
+  .grid-bg-light,
   .grid-bg-dark {
-    background-size: 30px 30px;
-    background-image: radial-gradient(circle, #46464646 2px, #0000 2px);
+    background-size: 50px 50px;
+    background-image: var(--grid);
+  }
+  .grid-bg-light {
+    --grid: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='50'%3E%3Cg fill='%23daeff1'%3E%3Cpath d='M11.6 8.5h1.8v3.1h3.1v1.8h-3.1v3.1h-1.8v-3.1H8.5v-1.8h3.1z'/%3E%3Ccircle cx='37.5' cy='12.5' r='1.5'/%3E%3Ccircle cx='12.5' cy='37.5' r='1.5'/%3E%3Ccircle cx='37.5' cy='37.5' r='1.5'/%3E%3C/g%3E%3C/svg%3E");
+  }
+  .grid-bg-dark {
+    --grid: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='50'%3E%3Cg fill='%231d3440'%3E%3Cpath d='M11.6 8.5h1.8v3.1h3.1v1.8h-3.1v3.1h-1.8v-3.1H8.5v-1.8h3.1z'/%3E%3Ccircle cx='37.5' cy='12.5' r='1.5'/%3E%3Ccircle cx='12.5' cy='37.5' r='1.5'/%3E%3Ccircle cx='37.5' cy='37.5' r='1.5'/%3E%3C/g%3E%3C/svg%3E");
   }
 </style>

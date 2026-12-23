@@ -1,0 +1,96 @@
+/** Small outline drawings for the snippets that are not a flowchart shape, for a 32 × 24 box. */
+
+const line = (y: number, from = 3, to = 29): string => `M${from} ${y}h${to - from}`;
+const head = 'M24 8l5 4-5 4';
+
+/** Drawn with a dashed line. */
+export const DASHED_ICONS = new Set([
+  'boundary',
+  'line-dotted',
+  'message-async-reply',
+  'message-reply'
+]);
+
+export const SNIPPET_ICONS: Record<string, string> = {
+  activation: 'M4 12h9 M13 5h6v14h-6z M19 12h9',
+  actor:
+    'M16 9.5a3.3 3.3 0 1 0 0-6.6 3.3 3.3 0 0 0 0 6.6z M16 9.5v6 M10.5 12.5h11 M16 15.5l-4.5 5.5 M16 15.5l4.5 5.5',
+  axis: 'M6 3v17h22 M3.5 5.5L6 3l2.5 2.5 M25.5 17.5L28 20l-2.5 2.5',
+  bar: 'M4 20h24 M7 20v-7h4v7 M14 20V5h4v15 M21 20v-10h4v10',
+  boundary: 'M4 4h24v16H4z',
+  box: 'M4 5h24v14H4z M9 5v14',
+  branch: 'M9 21V3 M9 15c0-5 12-3 12-9 M9 3.1a1.8 1.8 0 1 0 0 .1 M21 6a1.8 1.8 0 1 0 0-.1',
+  choice: 'M16 3l9 9-9 9-9-9z M3 12h4',
+  class: 'M6 3h20v18H6z M6 8.5h20 M6 14.5h20',
+  commit: 'M2 12h9 M21 12h9 M21 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0z',
+  composite: 'M4 3h24v18H4z M4 7.5h24 M9 11.5h5v5H9z M18 11.5h5v5h-5z M14 14h4',
+  concurrency:
+    'M4 3h24v18H4z M16 3v2.5 M16 8v2.5 M16 13v2.5 M16 18v2.5 M8 10h4v4H8z M20 10h4v4h-4z',
+  curve: 'M3 18c5 0 5-12 10-12s5 9 9 9 4-6 7-7',
+  database:
+    'M8 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z M8 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6',
+  direction: 'M16 3v17 M10.5 14.5L16 20l5.5-5.5',
+  entity: 'M5 3h22v18H5z M5 9h22 M13 9v12 M5 15h22',
+  enumeration: 'M6 3h20v18H6z M6 8h20 M10 12h12 M10 16.5h12',
+  evolve: 'M4 12h4 M11 12h4 M18 12h9 M23 8l4.5 4-4.5 4',
+  flow: 'M4 4c12 0 12 9 24 9 M4 11c12 0 12 9 24 9 M4 4v7 M28 13v7',
+  folder: 'M4 6h8l2.5 3H28v11H4z',
+  group: 'M4 4h24v16H4z M4 8.5h24 M10 12h12v5H10z',
+  icon: 'M16 3.5l2.7 5.4 6 .9-4.3 4.2 1 5.9L16 17.1l-5.4 2.8 1-5.9-4.3-4.2 6-.9z',
+  image: 'M4 4h24v16H4z M4 17l7-6 5 4.5 4-3.5 8 6 M22 9.5a1.7 1.7 0 1 0 0-.1',
+  leaf: 'M4 12h7 M11 7h17v10H11z',
+  'line-both': `${line(12)} ${head} M8 8l-5 4 5 4`,
+  'line-circle': `${line(12, 3, 21)} M29 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z`,
+  'line-cross': `${line(12)} M21 7.5l8 9 M29 7.5l-8 9`,
+  'line-dotted': line(12),
+  'line-label': 'M3 12h6 M23 12h6 M25.5 9l3.5 3-3.5 3 M10.5 8h11v8h-11z',
+  'line-long': 'M3 12h26 M26 9l3 3-3 3 M9 8.5v7 M15 8.5v7',
+  'line-open': line(12),
+  'line-solid': `${line(12)} ${head}`,
+  'line-thick': `${line(10.6)} ${line(12)} ${line(13.4)} ${head}`,
+  loop: 'M4 3h24v18H4z M4 8.5h8l3-5.5 M21 12.5a4 4 0 1 1-1.5-2 M20.5 8v3h-3',
+  merge: 'M9 21V3 M21 3v3c0 6-12 4-12 9',
+  'message-async': `${line(12)} M24 8l5 4`,
+  'message-async-reply': line(12),
+  'message-lost': `${line(12, 3, 26)} M22 8l7 8 M29 8l-7 8`,
+  'message-reply': line(12),
+  'message-self': 'M9 3v18 M9 7h13v9H10 M14 12l-4 4 4 4',
+  milestone: 'M16 4l8 8-8 8-8-8z M2 12h5 M25 12h5',
+  mindmap: 'M11 9h10v6H11z M11 12H3 M21 12c4 0 3-7 8-7 M21 12c4 0 3 7 8 7',
+  note: 'M5 3h17l5 5v13H5z M22 3v5h5',
+  number: 'M12 4l-2 16 M22 4l-2 16 M6 9.5h21 M5 15h21',
+  pie: 'M16 12V3a9 9 0 1 0 9 9z M19 9V2.5A7 7 0 0 1 25.5 9z',
+  point: 'M6 3v17h22 M14 13a1.6 1.6 0 1 0 0-.1 M21.5 8a1.6 1.6 0 1 0 0-.1',
+  priority: 'M8 3v18 M8 4h16l-4 4.5 4 4.5H8',
+  quadrant: 'M4 3h24v18H4z M16 3v18 M4 12h24',
+  'rel-aggregation': `M3 12h12 M29 12l-7-4-7 4 7 4z`,
+  'rel-association': `${line(12)} ${head}`,
+  'rel-composition': 'M3 12h12 M29 12l-7-4-7 4 7 4z M18 12h8 M19.5 11h5 M19.5 13h5',
+  'rel-dependency': 'M3 12h4 M10 12h4 M17 12h4 M24 8l5 4-5 4',
+  'rel-inheritance': 'M3 12h17 M20 6.5L29 12l-9 5.5z',
+  'rel-many-many': 'M3 12h26 M3 7l6 5-6 5 M29 7l-6 5 6 5 M11.5 8.5v7 M20.5 8.5v7',
+  'rel-one-many': 'M3 12h26 M29 7l-6 5 6 5 M20.5 8.5v7 M7 8.5v7 M9.5 8.5v7',
+  'rel-one-one': 'M3 12h26 M7 8.5v7 M9.5 8.5v7 M25 8.5v7 M22.5 8.5v7',
+  'rel-realization': 'M3 12h3.5 M9 12h3.5 M15 12h4 M20 6.5L29 12l-9 5.5z',
+  'rel-zero-many':
+    'M3 12h14 M22 12h7 M29 7l-6 5 6 5 M22 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z M7 8.5v7 M9.5 8.5v7',
+  requirement: 'M5 3h22v18H5z M5 8h22 M9 12h6 M9 16h12',
+  rule: 'M3 12h6 M9 8h14v8H9z M23 12h6 M3 9v6 M29 9v6',
+  section: 'M4 5h24 M4 10h24v9H4z',
+  set: 'M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0z',
+  slot: 'M4 7h24v10H4z M10 7v10 M16 7v10 M22 7v10',
+  smile: 'M25 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M13 10v-.8 M19 10v-.8 M12 14.5c2 2.6 6 2.6 8 0',
+  start:
+    'M16 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z M16 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z M16 11.5v1',
+  state: 'M9 5h14a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4z',
+  stop: 'M25 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M20.5 12a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0z',
+  style: 'M16 3c4 5 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 2-6 6-11z',
+  tag: 'M4 5h13l10 7-10 7H4z M9 12a1.3 1.3 0 1 0 0-.1',
+  task: 'M4 8h24v8H4z',
+  'task-active': 'M4 8h24v8H4z M4 8h12v8H4z M7 12h6',
+  'task-critical': 'M4 8h24v8H4z M16 10v2.5 M16 14.2v.3',
+  'task-done': 'M4 8h24v8H4z M12.5 12l2.5 2.2 4.5-4.4',
+  title: 'M7 5h18 M16 5v14 M12.5 19h7 M7 5v3 M25 5v3',
+  union: 'M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0z M27 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0z',
+  usecase: 'M27 12c0 4.4-4.9 7-11 7S5 16.4 5 12s4.9-7 11-7 11 2.6 11 7z'
+};

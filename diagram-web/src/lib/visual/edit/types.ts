@@ -46,6 +46,7 @@ export type EditIcon =
   | 'border'
   | 'brush'
   | 'circle'
+  | 'cloud'
   | 'connect'
   | 'copy'
   | 'delete'
@@ -54,6 +55,7 @@ export type EditIcon =
   | 'fill'
   | 'function'
   | 'group'
+  | 'image'
   | 'key'
   | 'line'
   | 'note'
@@ -62,10 +64,13 @@ export type EditIcon =
   | 'rectangle'
   | 'replay'
   | 'shape'
+  | 'shapes'
   | 'stop'
+  | 'subgraph'
   | 'swap'
   | 'table'
   | 'text'
+  | 'textBox'
   | 'textColor'
   | 'ungroup';
 
@@ -93,6 +98,7 @@ export type EditPanel<O extends EditOp = EditOp> =
       style: Record<string, string>;
       title: string;
     }
+  | { kind: 'image'; op(url: string): O; title: string; value: string }
   | { kind: 'shapes'; op(shape: string): O; title: string; value: string };
 
 /**
@@ -150,6 +156,7 @@ export interface PaletteItem<O extends EditOp = EditOp> {
   /** Opens a picker instead of adding one fixed element. */
   picker?:
     | { kind: 'icons'; op(icon: string, label: string): O }
+    | { kind: 'image'; op(url: string): O }
     | { kind: 'shapes'; op(shape: string): O };
 }
 

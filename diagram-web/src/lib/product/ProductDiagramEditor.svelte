@@ -1,27 +1,23 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { base } from '$app/paths';
-  import Editor from '$lib/components/Editor.svelte';
+  import CodePanel from '$lib/components/CodePanel.svelte';
   import CodeToggle from '$lib/components/canvas/CodeToggle.svelte';
+  import ShortcutsDialog from '$lib/components/canvas/ShortcutsDialog.svelte';
   import View from '$lib/components/View.svelte';
-  import { Button } from '$lib/components/ui/button';
   import * as Resizable from '$lib/components/ui/resizable';
   import { defaultState } from '$lib/constants';
   import { ApiError } from '$lib/product/api';
   import { auth } from '$lib/product/auth.svelte';
   import { CollaborativeDocumentController } from '$lib/product/collaboration/CollaborativeDocumentController';
   import PreviewCursors from '$lib/product/collaboration/PreviewCursors.svelte';
-  import {
-    presenceInitials,
-    presenceRevision,
-    type RemotePreviewCursor
-  } from '$lib/product/collaboration/presence';
+  import { presenceRevision, type RemotePreviewCursor } from '$lib/product/collaboration/presence';
+  import EditorHeader from '$lib/product/EditorHeader.svelte';
   import ExportDialog from '$lib/product/ExportDialog.svelte';
   import ShareDialog from '$lib/product/ShareDialog.svelte';
-  import AppearanceToggle from '$lib/components/AppearanceToggle.svelte';
   import VersionPanel from '$lib/product/VersionPanel.svelte';
   import CommentsPanel from '$lib/product/CommentsPanel.svelte';
-  import { isFavorite, toggleFavorite, useWorkspace } from '$lib/product/workspace.svelte';
+  import { useWorkspace } from '$lib/product/workspace.svelte';
   import type { Diagram, DiagramVersion, ResourceRole } from '$lib/product/types';
   import type { SourceRange, SourceSelectionRequest } from '$lib/types';
   import { createVersionDiff } from '$lib/product/version-diff';
@@ -40,31 +36,32 @@
     validatedState
   } from '$lib/util/state.svelte';
   import { onMount, tick, untrack } from 'svelte';
-  import CodeIcon from '~icons/custom/code';
-  import DownloadIcon from '~icons/material-symbols/download';
-  import HistoryIcon from '~icons/material-symbols/history-rounded';
-  import SettingsIcon from '~icons/material-symbols/settings-outline-rounded';
-  import ShareIcon from '~icons/material-symbols/share';
-  import FavoriteIcon from '~icons/material-symbols/favorite-outline-rounded';
-  import FavoriteFilledIcon from '~icons/material-symbols/favorite-rounded';
-  import CommentIcon from '~icons/material-symbols/chat-bubble-outline-rounded';
 
   const { diagramId, workspaceId }: { diagramId: string; workspaceId: string } = $props();
   const workspace = useWorkspace();
   const panZoomState = new PanZoomState();
-  let renaming = $state(false);
   let renameError = $state('');
+  let shortcutsOpen = $state(false);
   const folder = $derived(
     workspace.tree?.folders.find((candidate) => candidate.id === diagram?.folderId)
   );
   const rename = async (next: string): Promise<void> => {
-    if (!renaming) return;
-    renaming = false;
     const previous = title;
-    if (!next.trim() || next.trim() === previous) return;
-    title = next.trim();
+    title = next;
     renameError = (await workspace.rename(diagramId, title)) ?? '';
     if (renameError) title = previous;
+  };
+  const duplicate = async (): Promise<void> => {
+    if (!diagram) return;
+    // The document on screen is ahead of what was loaded with the diagram.
+    const copy = await workspace.duplicate({
+      ...diagram,
+      currentConfig,
+      currentContent,
+      title,
+      visualLayout: currentVisualLayout ?? null
+    });
+    if (copy) await goto(`${base}/workspace/${workspaceId}/diagram/${copy}`);
   };
   let title = $state('Loading diagram...');
   let diagram = $state<Diagram | null>(null);
@@ -306,129 +303,34 @@
 <svelte:window bind:innerWidth={viewportWidth} />
 
 <div class="flex h-full min-h-0 flex-col bg-background text-foreground">
-  <header
-    class="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-card px-3 py-2 text-card-foreground md:px-4">
-    <div class="flex min-w-0 flex-1 basis-full items-center gap-1 sm:basis-0">
-      <div class="min-w-0">
-        <div class="flex min-w-0 items-center gap-1 text-sm md:text-base">
-          <a
-            class="hidden shrink-0 text-muted-foreground hover:text-foreground lg:inline"
-            href={`${base}/workspace/${workspaceId}${folder ? `?folder=${folder.id}` : ''}`}
-            >{folder?.name ?? 'All diagrams'}</a>
-          <span class="hidden text-muted-foreground lg:inline" aria-hidden="true">/</span>
-          {#if renaming}
-            <!-- svelte-ignore a11y_autofocus -->
-            <input
-              class="h-7 w-64 max-w-full min-w-0 rounded-md border border-[var(--canvas-select)] bg-background px-1.5 font-semibold outline-none"
-              aria-label="Diagram name"
-              maxlength="160"
-              autofocus
-              value={title}
-              onfocus={(event) => event.currentTarget.select()}
-              onblur={(event) => rename(event.currentTarget.value)}
-              onkeydown={(event) => {
-                if (event.key === 'Enter') event.currentTarget.blur();
-                if (event.key === 'Escape') renaming = false;
-              }} />
-          {:else}
-            <h1 class="min-w-0 truncate font-semibold">
-              {#if diagram && role !== 'viewer'}
-                <button
-                  class="max-w-full truncate rounded-md px-1.5 py-0.5 hover:bg-muted"
-                  title="Rename"
-                  onclick={() => (renaming = true)}>{title}</button>
-              {:else}<span class="px-1.5">{title}</span>{/if}
-            </h1>
-          {/if}
-        </div>
-        <p class="px-1.5 text-[11px] text-muted-foreground lg:px-0" aria-live="polite">
-          {collaborationStatus === 'synced'
-            ? role === 'viewer'
-              ? 'Live, view only'
-              : 'Live and synchronized'
-            : collaborationStatus === 'connecting'
-              ? 'Connecting...'
-              : 'Reconnecting...'}
-        </p>
-      </div>
-      {#if diagram}
-        {@const marked = isFavorite(diagram.id)}
-        <Button
-          size="icon"
-          variant="ghost"
-          class={['hidden size-8 shrink-0 self-start sm:inline-flex', marked && 'text-rose-600']}
-          aria-pressed={marked}
-          aria-label={marked ? 'Remove from favorites' : 'Add to favorites'}
-          title={marked ? 'Remove from favorites' : 'Add to favorites'}
-          onclick={() => toggleFavorite(diagramId)}
-          >{#if marked}<FavoriteFilledIcon />{:else}<FavoriteIcon />{/if}</Button>
-      {/if}
-    </div>
-    <div class="flex items-center gap-1 sm:gap-2">
-      <div class="hidden -space-x-2 sm:flex" aria-label="People viewing this diagram">
-        {#each presence.slice(0, 5) as user (user.userId)}
-          <span
-            data-testid="presence-user"
-            class="grid size-8 place-items-center rounded-full border-2 border-card text-[10px] font-bold text-white"
-            style={`background-color: ${user.color}`}
-            title={user.displayName}>{presenceInitials(user.displayName)}</span>
-        {/each}
-      </div>
-      <!-- On phones this is in the navigation. -->
-      <div class="hidden sm:block"><AppearanceToggle compact /></div>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label="Comments"
-        aria-pressed={commentsOpen}
-        class={commentsOpen ? 'bg-[var(--canvas-bar-active)]' : undefined}
-        onclick={() => {
-          commentTarget = undefined;
-          commentsOpen = !commentsOpen;
-        }}><CommentIcon /><span class="hidden xl:inline">Comments</span></Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-pressed={historyOpen}
-        aria-label="Versions"
-        onclick={() => {
-          historyOpen = !historyOpen;
-          // Collaborators and MCP clients add versions while this page is open.
-          if (historyOpen) void loadVersions();
-        }}>
-        <HistoryIcon /> <span class="hidden xl:inline">Versions</span>
-      </Button>
-      <Button
-        class="border border-[var(--canvas-bar-border)] bg-[var(--canvas-bar)] text-[var(--canvas-ink)] hover:bg-[var(--canvas-bar-hover)]"
-        size="sm"
-        variant="ghost"
-        onclick={openExport}>
-        <span class="sr-only sm:hidden">Export</span>
-        <DownloadIcon /> <span class="hidden sm:inline">Export</span>
-      </Button>
-      {#if role === 'owner'}
-        <Button
-          class="bg-foreground text-background hover:bg-foreground/85"
-          size="sm"
-          onclick={() => (shareOpen = true)}>
-          <span class="sr-only sm:hidden">Share</span>
-          <ShareIcon /> <span class="hidden sm:inline">Share</span>
-        </Button>
-      {/if}
-      <div class="flex items-center gap-1 rounded-lg bg-muted p-1 md:hidden">
-        <Button
-          size="sm"
-          variant={mobilePanel === 'editor' ? 'secondary' : 'ghost'}
-          aria-pressed={mobilePanel === 'editor'}
-          onclick={() => (mobilePanel = 'editor')}>Edit</Button>
-        <Button
-          size="sm"
-          variant={mobilePanel === 'preview' ? 'secondary' : 'ghost'}
-          aria-pressed={mobilePanel === 'preview'}
-          onclick={() => (mobilePanel = 'preview')}>Preview</Button>
-      </div>
-    </div>
-  </header>
+  <EditorHeader
+    {commentsOpen}
+    {diagramId}
+    {folder}
+    {historyOpen}
+    bind:mobilePanel
+    oncomments={() => {
+      commentTarget = undefined;
+      commentsOpen = !commentsOpen;
+    }}
+    ondelete={() => void workspace.remove('diagram', diagramId)}
+    onduplicate={duplicate}
+    onexport={openExport}
+    onhistory={() => {
+      historyOpen = !historyOpen;
+      // Collaborators and MCP clients add versions while this page is open.
+      if (historyOpen) void loadVersions();
+    }}
+    onmove={() => workspace.manage('diagram', diagramId)}
+    onrename={rename}
+    onshare={() => (shareOpen = true)}
+    onshortcuts={() => (shortcutsOpen = true)}
+    {presence}
+    ready={loaded && diagram !== null}
+    {role}
+    status={collaborationStatus}
+    {title}
+    {workspaceId} />
 
   {#if error || collaborationError || renameError}
     <div
@@ -457,31 +359,17 @@
       data-testid="product-editor"
       class="flex h-full min-h-0 flex-col bg-background"
       aria-label="Diagram editor">
-      <div class="flex h-11 shrink-0 items-center gap-1 border-b bg-muted px-3">
-        <Button
-          size="sm"
-          variant={validatedState.current.editorMode === 'code' ? 'secondary' : 'ghost'}
-          aria-pressed={validatedState.current.editorMode === 'code'}
-          onclick={() => updateCodeStore({ editorMode: 'code' })}><CodeIcon /> Code</Button>
-        <Button
-          size="sm"
-          variant={validatedState.current.editorMode === 'config' ? 'secondary' : 'ghost'}
-          aria-pressed={validatedState.current.editorMode === 'config'}
-          onclick={() => updateCodeStore({ editorMode: 'config' })}><SettingsIcon /> Config</Button>
-      </div>
-      <div class="min-h-0 flex-1">
-        {#if controller}
-          <Editor
-            {isMobile}
-            {selectionRequest}
-            collaboration={{
-              awareness: controller.awareness,
-              code: controller.code,
-              config: controller.config,
-              readOnly: role === 'viewer'
-            }} />
-        {/if}
-      </div>
+      {#if controller}
+        <CodePanel
+          {isMobile}
+          {selectionRequest}
+          collaboration={{
+            awareness: controller.awareness,
+            code: controller.code,
+            config: controller.config,
+            readOnly: role === 'viewer'
+          }} />
+      {/if}
     </section>
   {/snippet}
 
@@ -578,6 +466,7 @@
 {#if diagram && role === 'owner'}
   <ShareDialog {diagram} bind:open={shareOpen} />
 {/if}
+<ShortcutsDialog bind:open={shortcutsOpen} />
 <ExportDialog
   code={currentContent}
   config={currentConfig}

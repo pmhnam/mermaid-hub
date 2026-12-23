@@ -16,6 +16,7 @@
   import { exportErSql, importedSqlDialect } from '$/sql/mermaidSql';
   import type { SqlDialect } from '$/sql/types';
   import type { VisualLayout } from '$/visual/layout';
+  import { picturesOf, type DiagramPictures } from '$/visual/pictures';
   import { createExportFilename } from '$/product/export';
 
   interface Props {
@@ -44,6 +45,8 @@
   let action = $state<'copy' | 'download' | null>(null);
   let error = $state('');
   let copied = $state(false);
+  let warning = $state('');
+  let pictures = $state.raw<DiagramPictures>();
   let currentSvgElement = $state<SVGSVGElement | null>(null);
   let sqlDialect = $state<SqlDialect>('postgresql');
   let sqlPreview = $state('');
@@ -92,7 +95,7 @@
   const previewSource = $derived(
     currentSvgElement
       ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
-          serializeDiagramSvg(currentSvgElement, effectiveBackground)
+          serializeDiagramSvg(currentSvgElement, effectiveBackground, false, pictures)
         )}`
       : ''
   );
@@ -108,13 +111,26 @@
     return () => clearInterval(timer);
   });
 
+  $effect(() => {
+    const svg = currentSvgElement;
+    pictures = undefined;
+    if (!svg) return;
+    let current = true;
+    void picturesOf(svg).then((found) => {
+      if (current) pictures = found;
+    });
+    return () => {
+      current = false;
+    };
+  });
+
   const createExport = async (requestedFormat: DiagramExportFormat) => {
     const latestSvgElement = getSvgElement?.() ?? currentSvgElement ?? svgElement;
     if (!latestSvgElement && requestedFormat !== 'mmd') {
       throw new Error('The diagram preview is not ready to export.');
     }
     currentSvgElement = latestSvgElement;
-    return exportDiagram({
+    const result = await exportDiagram({
       background,
       code,
       config,
@@ -124,10 +140,13 @@
       title,
       visualLayout
     });
+    warning = result.warning ?? '';
+    return result;
   };
 
   const download = async (): Promise<void> => {
     error = '';
+    warning = '';
     action = 'download';
     try {
       if (format === 'sql') {
@@ -146,6 +165,7 @@
 
   const copyPng = async (): Promise<void> => {
     error = '';
+    warning = '';
     copied = false;
     action = 'copy';
     try {
@@ -162,6 +182,7 @@
   const handleOpenChange = (nextOpen: boolean): void => {
     if (!nextOpen) {
       error = '';
+      warning = '';
       copied = false;
       currentSvgElement = null;
     }
@@ -302,6 +323,8 @@
 
     {#if error}
       <p class="text-sm text-destructive" role="alert">{error}</p>
+    {:else if warning}
+      <p class="text-sm text-amber-700 dark:text-amber-400" role="status">{warning}</p>
     {/if}
 
     <Dialog.Footer>

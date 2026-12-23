@@ -9,6 +9,7 @@
   import * as ToggleGroup from '$/components/ui/toggle-group';
   import { TID } from '$/constants';
   import { getDomain } from '$/util/util';
+  import { embedPictures, picturesOf } from '$/visual/pictures';
   import { browser } from '$app/environment';
   import { waitForRender } from '$lib/util/autoSync';
   import { inputState, updateCodeStore, urls, validatedState } from '$lib/util/state.svelte';
@@ -117,6 +118,7 @@ ${svgString}`);
       throw new Error('svg not found');
     }
 
+    const pictures = await picturesOf(svg);
     const box = svg.getBoundingClientRect();
 
     // In rough mode, SVG has width/height="100%" so getBoundingClientRect returns
@@ -153,7 +155,9 @@ ${svgString}`);
       exporter(context, image)();
       updateCodeStore({ panZoom: true });
     });
-    image.src = `data:image/svg+xml;base64,${getBase64SVG(svg, canvas.width, canvas.height)}`;
+    const drawing = svg.cloneNode(true) as HTMLElement;
+    embedPictures(drawing, pictures);
+    image.src = `data:image/svg+xml;base64,${getBase64SVG(drawing, canvas.width, canvas.height)}`;
     // Fallback to set panZoom to true after 2 seconds
     // This is a workaround for the case when the image is not loaded
     setTimeout(() => {
@@ -216,8 +220,10 @@ ${svgString}`);
     });
   };
 
-  const onDownloadSVG = () => {
-    simulateDownload(getFileName('svg'), `data:image/svg+xml;base64,${getBase64SVG()}`);
+  const onDownloadSVG = async () => {
+    const svg = getSvgElement();
+    embedPictures(svg, await picturesOf(svg));
+    simulateDownload(getFileName('svg'), `data:image/svg+xml;base64,${getBase64SVG(svg)}`);
     logEvent('download', {
       type: 'svg'
     });

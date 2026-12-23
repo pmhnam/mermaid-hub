@@ -34,10 +34,7 @@
 </script>
 
 {#if nodes.length && frame}
-  <div
-    data-canvas-chrome
-    class="canvas-bar absolute right-3 bottom-16 z-20"
-    data-testid="canvas-minimap">
+  <div data-canvas-chrome class="canvas-bar" data-testid="canvas-minimap">
     <button
       class="flex w-full items-center justify-center gap-1 rounded-xl px-3 py-1.5 text-xs"
       aria-expanded={open}

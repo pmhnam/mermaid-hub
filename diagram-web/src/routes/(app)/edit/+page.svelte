@@ -29,6 +29,7 @@
   import CodeIcon from '~icons/custom/code';
   import HistoryIcon from '~icons/material-symbols/history';
   import GearIcon from '~icons/material-symbols/settings-outline-rounded';
+  import CloseIcon from '~icons/material-symbols/close-rounded';
   import MoreIcon from '~icons/material-symbols/more-horiz';
   import SqlImportDialog from '$/components/SqlImportDialog.svelte';
 
@@ -202,7 +203,7 @@
           onResize={(size) => {
             if (!isMobile && size > 0) editorSize = size;
           }}>
-          <div class="flex h-full flex-col gap-4 sm:gap-6">
+          <div class="flex h-full flex-col gap-4 [container-type:inline-size] sm:gap-6">
             <Card
               onselect={tabSelectHandler}
               isOpen
@@ -211,6 +212,15 @@
               isClosable={false}>
               {#snippet actions()}
                 <DiagramDocButton />
+                {#if !isMobile}
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    class="size-8"
+                    aria-label="Hide code"
+                    title="Hide code"
+                    onclick={() => (editorPanelOpen.value = false)}><CloseIcon /></Button>
+                {/if}
               {/snippet}
               <Editor {isMobile} {selectionRequest} />
             </Card>
@@ -235,9 +245,10 @@
             onLayoutChange={updateLayoutEngine}
             onVisualLayoutChange={updateVisualLayout}
             toolbarStart={isMobile ? undefined : codeToggle}
-            visualLayout={validatedState.current.visualLayout} />
-          <div class="absolute right-3 bottom-3"><VersionSecurityToolbar /></div>
-          <div class="absolute bottom-3 left-3"><SyncRoughToolbar /></div>
+            visualLayout={validatedState.current.visualLayout}>
+            {#snippet bottomStart()}<SyncRoughToolbar />{/snippet}
+            {#snippet bottomEnd()}<VersionSecurityToolbar />{/snippet}
+          </View>
         </Resizable.Pane>
         {#if isHistoryOpen}
           <Resizable.Handle class="ml-1 hidden opacity-0 sm:block" />

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { sourcePosition } from '$/util/sourcePosition';
   import { publishSourceCursor } from '$/util/canvasEvents';
-  import type { EditorProps } from '$/types';
+  import type { EditorProps, SourceRange } from '$/types';
   import { env } from '$/util/env';
   import { urls, validatedState } from '$/util/state.svelte';
   import { AIPromptViewZoneManager } from '$lib/util/AIPromptViewZoneManager';
@@ -15,13 +15,14 @@
   import { MonacoBinding } from 'y-monaco';
   import AIPromptPopup from './AIPromptPopup.svelte';
 
-  const { onUpdate, collaboration, selectionRequest }: EditorProps = $props();
+  const { onUpdate, collaboration, insertionRequest, selectionRequest }: EditorProps = $props();
 
   let divElement: HTMLDivElement | undefined = $state();
   let aiPromptPopupElement: HTMLDivElement | undefined = $state();
   let editor: monaco.editor.IStandaloneCodeEditor | undefined;
   let editorReady = $state(false);
   let handledSelectionId = -1;
+  let handledInsertionId = -1;
   let collaborationBindings: MonacoBinding[] = [];
   let editorOptions = {
     minimap: {
@@ -49,6 +50,12 @@
   $effect(() => {
     applyEditorTheme(mode.current);
   });
+
+  const rangeIn = (source: string, { end, start }: SourceRange): monaco.Range => {
+    const from = sourcePosition(source, start);
+    const to = sourcePosition(source, end);
+    return new monaco.Range(from.lineNumber, from.column, to.lineNumber, to.column);
+  };
 
   const jsonModel = monaco.editor.createModel(
     '',
@@ -269,14 +276,27 @@
       return;
     }
     editor.setModel(mermaidModel);
-    const source = request.sourceCode ?? validatedState.current.code;
-    const start = sourcePosition(source, request.start);
-    const end = sourcePosition(source, request.end);
-    const range = new monaco.Range(start.lineNumber, start.column, end.lineNumber, end.column);
+    const range = rangeIn(request.sourceCode ?? validatedState.current.code, request);
     editor.setSelection(range);
     editor.revealRangeInCenter(range);
     editor.focus();
     handledSelectionId = request.id;
+  });
+
+  $effect(() => {
+    const request = insertionRequest;
+    if (!request || request.id === handledInsertionId || !editorReady || !editor) return;
+    handledInsertionId = request.id;
+    if (collaboration?.readOnly || editor.getModel() !== mermaidModel) return;
+    const { end, select, sourceCode, start, text } = request;
+    editor.pushUndoStop();
+    editor.executeEdits('snippet', [{ range: rangeIn(sourceCode, request), text }]);
+    editor.pushUndoStop();
+    const next = sourceCode.slice(0, start) + text + sourceCode.slice(end);
+    const range = rangeIn(next, select);
+    editor.setSelection(range);
+    editor.revealRangeInCenterIfOutsideViewport(range);
+    editor.focus();
   });
 </script>
 

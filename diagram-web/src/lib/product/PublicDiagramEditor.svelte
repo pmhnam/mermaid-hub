@@ -1,6 +1,6 @@
 <script lang="ts">
   import { base } from '$app/paths';
-  import Editor from '$lib/components/Editor.svelte';
+  import CodePanel from '$lib/components/CodePanel.svelte';
   import CodeToggle from '$lib/components/canvas/CodeToggle.svelte';
   import View from '$lib/components/View.svelte';
   import { Button } from '$lib/components/ui/button';
@@ -40,7 +40,6 @@
   import CodeIcon from '~icons/custom/code';
   import DownloadIcon from '~icons/material-symbols/download';
   import PreviewIcon from '~icons/material-symbols/visibility-outline-rounded';
-  import SettingsIcon from '~icons/material-symbols/settings-outline-rounded';
 
   const api = new ApiClient(import.meta.env.MERMAID_API_URL ?? '');
   const panZoomState = new PanZoomState();
@@ -312,40 +311,25 @@
       <section
         data-testid="product-editor"
         class={[
-          'min-h-0 flex-col border-r bg-background',
+          'min-h-0 min-w-0 flex-col bg-background',
           (isMobile ? mobilePanel === 'editor' : editorPanelOpen.value) ? 'flex' : 'hidden'
         ]}
         aria-label="Diagram editor">
-        <div class="flex h-11 shrink-0 items-center gap-1 border-b bg-muted px-3">
-          <Button
-            size="sm"
-            variant={validatedState.current.editorMode === 'code' ? 'secondary' : 'ghost'}
-            aria-pressed={validatedState.current.editorMode === 'code'}
-            onclick={() => updateCodeStore({ editorMode: 'code' })}><CodeIcon /> Code</Button>
-          <Button
-            size="sm"
-            variant={validatedState.current.editorMode === 'config' ? 'secondary' : 'ghost'}
-            aria-pressed={validatedState.current.editorMode === 'config'}
-            onclick={() => updateCodeStore({ editorMode: 'config' })}
-            ><SettingsIcon /> Config</Button>
-        </div>
-        <div class="min-h-0 flex-1">
-          {#if collaborationReady && controller}
-            <Editor
-              {isMobile}
-              {selectionRequest}
-              collaboration={{
-                awareness: controller.awareness,
-                code: controller.code,
-                config: controller.config,
-                readOnly: false
-              }} />
-          {:else}
-            <div class="grid h-full place-items-center text-sm text-slate-500" role="status">
-              Joining editable document...
-            </div>
-          {/if}
-        </div>
+        {#if collaborationReady && controller}
+          <CodePanel
+            {isMobile}
+            {selectionRequest}
+            collaboration={{
+              awareness: controller.awareness,
+              code: controller.code,
+              config: controller.config,
+              readOnly: false
+            }} />
+        {:else}
+          <div class="grid h-full place-items-center text-sm text-slate-500" role="status">
+            Joining editable document...
+          </div>
+        {/if}
       </section>
       <section
         bind:this={previewElement}

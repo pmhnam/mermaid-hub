@@ -3,6 +3,7 @@ import type { MermaidConfig } from 'mermaid';
 import { exportErSql } from '$/sql/mermaidSql';
 import type { SqlDialect } from '$/sql/types';
 import type { VisualLayout } from '$/visual/layout';
+import { embedPictures, picturesOf, type DiagramPictures } from '$/visual/pictures';
 import { drawingFromSvg } from './offscreenDrawing';
 
 export type DiagramExportFormat = 'png' | 'svg' | 'pdf' | 'mmd' | 'sql';
@@ -29,6 +30,8 @@ export interface DiagramExportOptions {
 export interface DiagramExportResult {
   blob: Blob;
   filename: string;
+  /** What the file lacks compared with the diagram on screen. */
+  warning?: string;
 }
 
 interface SvgDimensions {
@@ -95,10 +98,13 @@ export const getSvgDimensions = (svgElement: SVGSVGElement): SvgDimensions => {
 export const serializeDiagramSvg = (
   svgElement: SVGSVGElement,
   background: DiagramExportBackground,
-  forceWhite = false
+  forceWhite = false,
+  /** Pictures from other places, which have to be part of the file to be seen in it. */
+  pictures?: DiagramPictures
 ): string => {
   const clone = svgElement.cloneNode(true) as SVGSVGElement;
   clone.querySelectorAll('[data-canvas-overlay]').forEach((element) => element.remove());
+  if (pictures) embedPictures(clone, pictures);
   const dimensions = getSvgDimensions(svgElement);
   const color = resolveBackground(background, forceWhite);
 
@@ -219,6 +225,7 @@ const renderSvgToCanvas = async (
   scale: number,
   forceWhite = false
 ): Promise<HTMLCanvasElement> => {
+  const pictures = await picturesOf(svgElement);
   const dimensions = getSvgDimensions(svgElement);
   const safeScale = Math.max(
     0.1,
@@ -239,7 +246,9 @@ const renderSvgToCanvas = async (
     context.fillStyle = color;
     context.fillRect(0, 0, canvas.width, canvas.height);
   }
-  const image = await loadSvgImage(serializeDiagramSvg(svgElement, background, forceWhite));
+  const image = await loadSvgImage(
+    serializeDiagramSvg(svgElement, background, forceWhite, pictures)
+  );
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
   return canvas;
 };
@@ -326,12 +335,18 @@ export const exportDiagram = async (
     };
   }
 
+  const pictures = await picturesOf(options.svgElement);
+  const warning = pictures.missing.length
+    ? `${pictures.missing.length === 1 ? 'A picture is' : `${pictures.missing.length} pictures are`} missing from the file: the site it comes from does not allow copying it.`
+    : undefined;
   if (options.format === 'svg') {
     return {
-      blob: new Blob([serializeDiagramSvg(options.svgElement, options.background)], {
-        type: 'image/svg+xml'
-      }),
-      filename
+      blob: new Blob(
+        [serializeDiagramSvg(options.svgElement, options.background, false, pictures)],
+        { type: 'image/svg+xml' }
+      ),
+      filename,
+      warning
     };
   }
 
@@ -369,7 +384,7 @@ export const exportDiagram = async (
     forceWhite
   );
   if (options.format === 'png') {
-    return { blob: await blobFromCanvas(canvas, 'image/png'), filename };
+    return { blob: await blobFromCanvas(canvas, 'image/png'), filename, warning };
   }
 
   const jpeg = new Uint8Array(
@@ -378,7 +393,8 @@ export const exportDiagram = async (
   const dimensions = getSvgDimensions(rasterSvg);
   return {
     blob: createPdfFromJpeg(jpeg, canvas.width, canvas.height, dimensions.width, dimensions.height),
-    filename
+    filename,
+    warning
   };
 };
 

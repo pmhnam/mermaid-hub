@@ -1,5 +1,6 @@
 <script lang="ts">
   import { MERMAID_THEMES } from '$/constants';
+  import { themeName } from '$/util/themeName';
   import { darkVariant } from '$/util/diagramAppearance';
   import type { CanvasModel } from '$/visual/canvasModel.svelte';
   import { documentConfig, setDocumentConfig } from '$/visual/documentEdits';
@@ -46,12 +47,6 @@
   );
   const shownAs = (name: Theme): Theme =>
     mode.current === 'dark' ? ((darkVariant(name) as Theme | undefined) ?? 'dark') : name;
-  const labelOf = (name: string): string =>
-    name
-      .split('-')
-      .map((word) => word[0].toUpperCase() + word.slice(1))
-      .join(' ');
-
   const change = (changes: { path: string[]; value: string | null }[]): void => {
     void model.editDocument(setDocumentConfig({ code: model.code, config: model.config }, changes));
   };
@@ -78,8 +73,8 @@
     {@const color = colors[shownAs(name)]}
     <button
       class="canvas-tile gap-1 p-1"
-      title={labelOf(name)}
-      aria-label={labelOf(name)}
+      title={themeName(name)}
+      aria-label={themeName(name)}
       aria-pressed={theme === name}
       onclick={() => change([{ path: ['theme'], value: name }])}>
       <span
@@ -91,7 +86,7 @@
           style:border-color={color.stroke}
           style:color={color.text}>A</span>
       </span>
-      <span class="w-full truncate text-center text-[10px] leading-3">{labelOf(name)}</span>
+      <span class="w-full truncate text-center text-[10px] leading-3">{themeName(name)}</span>
     </button>
   {/each}
 </div>

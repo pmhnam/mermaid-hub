@@ -1,13 +1,19 @@
 <script lang="ts">
   import { sourcePosition } from '$/util/sourcePosition';
   import { publishSourceCursor } from '$/util/canvasEvents';
-  import type { EditorProps } from '$/types';
+  import type { EditorProps, SourceRange } from '$/types';
   import { validatedState } from '$/util/state.svelte';
   import { json, jsonLanguage } from '@codemirror/lang-json';
   import { markdown } from '@codemirror/lang-markdown';
   import { yamlFrontmatter } from '@codemirror/lang-yaml';
   import { language } from '@codemirror/language';
-  import { Compartment, EditorSelection, EditorState, Transaction } from '@codemirror/state';
+  import {
+    Compartment,
+    EditorSelection,
+    EditorState,
+    Transaction,
+    type Text
+  } from '@codemirror/state';
   import { EditorView } from '@codemirror/view';
   import { vsCodeDark } from '@fsegurai/codemirror-theme-vscode-dark';
   import { vsCodeLight } from '@fsegurai/codemirror-theme-vscode-light';
@@ -19,6 +25,7 @@
   let editorView: EditorView | undefined;
   let editorReady = $state(false);
   let handledSelectionId = -1;
+  let handledInsertionId = -1;
   let editorContainer: HTMLDivElement;
   // Deliberately not $state: the sync effect below both reads and writes it,
   // so a reactive currentText would make every keystroke re-run the effect
@@ -29,7 +36,23 @@
   const collaborationCompartment = new Compartment();
   const readOnlyCompartment = new Compartment();
 
-  const { onUpdate, collaboration, selectionRequest }: EditorProps = $props();
+  const { onUpdate, collaboration, insertionRequest, selectionRequest }: EditorProps = $props();
+
+  /** CodeMirror counts every line break as one character, whatever the code uses. */
+  const toEditorOffset = (document: Text, source: string, offset: number): number => {
+    const position = sourcePosition(source, offset);
+    const line = document.line(Math.min(position.lineNumber, document.lines));
+    return Math.min(line.from + position.column - 1, line.to);
+  };
+  const select = (view: EditorView, source: string, range: SourceRange): void => {
+    const end = toEditorOffset(view.state.doc, source, range.end);
+    const start = Math.min(toEditorOffset(view.state.doc, source, range.start), end);
+    view.dispatch({
+      effects: EditorView.scrollIntoView(EditorSelection.range(start, end), { y: 'center' }),
+      selection: { anchor: start, head: end }
+    });
+    view.focus();
+  };
 
   $effect(() => {
     editorView?.dispatch({
@@ -162,20 +185,26 @@
     ) {
       return;
     }
-    const document = editorView.state.doc;
-    const toEditorOffset = (offset: number): number => {
-      const position = sourcePosition(request.sourceCode ?? validatedState.current.code, offset);
-      const line = document.line(Math.min(position.lineNumber, document.lines));
-      return Math.min(line.from + position.column - 1, line.to);
-    };
-    const end = toEditorOffset(request.end);
-    const start = Math.min(toEditorOffset(request.start), end);
-    editorView.dispatch({
-      effects: EditorView.scrollIntoView(EditorSelection.range(start, end), { y: 'center' }),
-      selection: { anchor: start, head: end }
-    });
-    editorView.focus();
+    select(editorView, request.sourceCode ?? validatedState.current.code, request);
     handledSelectionId = request.id;
+  });
+
+  $effect(() => {
+    const request = insertionRequest;
+    if (!request || request.id === handledInsertionId || !editorReady || !editorView) return;
+    handledInsertionId = request.id;
+    if (collaboration?.readOnly || validatedState.current.editorMode !== 'code') return;
+    const { end, select: selected, sourceCode, start, text } = request;
+    const document = editorView.state.doc;
+    editorView.dispatch({
+      changes: {
+        from: toEditorOffset(document, sourceCode, start),
+        insert: text.replaceAll('\r\n', '\n'),
+        to: toEditorOffset(document, sourceCode, end)
+      },
+      userEvent: 'input.paste'
+    });
+    select(editorView, sourceCode.slice(0, start) + text + sourceCode.slice(end), selected);
   });
 </script>
 
