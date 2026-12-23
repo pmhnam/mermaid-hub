@@ -16,6 +16,15 @@ export const erEdgeUpdater = (svg: SVGSVGElement): EdgeUpdater => {
     id: node.id.match(/entity-.*-\d+$/)?.[0],
     key: visualNodeKey(node)
   }));
+  // Most tables have several relationships, whose lines share a parent.
+  const measured = new Map<SVGGraphicsElement, Map<SVGGElement, EntityBounds>>();
+  const boundsIn = (parent: SVGGraphicsElement, node: SVGGElement): EntityBounds => {
+    const known = measured.get(parent) ?? new Map<SVGGElement, EntityBounds>();
+    measured.set(parent, known);
+    const bounds = known.get(node) ?? elementBounds(node, parent);
+    known.set(node, bounds);
+    return bounds;
+  };
   const edges = [...svg.querySelectorAll<SVGPathElement>('path[data-et="edge"]')].flatMap(
     (path) => {
       const id = path.getAttribute('data-id') ?? '';
@@ -27,10 +36,8 @@ export const erEdgeUpdater = (svg: SVGSVGElement): EdgeUpdater => {
       if (!from?.key || !to?.key) return [];
       const key = JSON.stringify([from.key, to.key, Number(id.match(/_(\d+)$/)?.[1] ?? 0)]);
       path.dataset.erRouteKey = key;
-      const bounds = (node: SVGGElement): EntityBounds => elementBounds(node, parent);
-      const fromBounds = bounds(from.element);
-      const toBounds = bounds(to.element);
-      if (!fromBounds || !toBounds) return [];
+      const fromBounds = boundsIn(parent, from.element);
+      const toBounds = boundsIn(parent, to.element);
       const label = [...svg.querySelectorAll<SVGGElement>('.edgeLabel .label[data-id]')].find(
         (element) => element.getAttribute('data-id') === id
       )?.parentElement;

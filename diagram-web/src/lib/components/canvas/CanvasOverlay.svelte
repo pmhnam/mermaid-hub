@@ -4,7 +4,7 @@
   import type { CanvasModel } from '$/visual/canvasModel.svelte';
 
   let { editable, model }: { editable: boolean; model: CanvasModel } = $props();
-  let viewport = $state<CanvasViewport>();
+  let viewport = $state.raw<CanvasViewport>();
   $effect(() =>
     model.camera.subscribe(() => {
       viewport = model.camera.snapshot();

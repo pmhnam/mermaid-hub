@@ -7,9 +7,9 @@ import { elementBounds, unionBounds, type Bounds } from '$/visual/canvasGraph';
 type PanZoom = typeof panzoom;
 
 export interface CanvasViewport {
-  offset: Point;
+  readonly offset: Point;
   bounds: Bounds;
-  content: Bounds;
+  readonly content: Bounds;
   percent: number;
 }
 
@@ -48,6 +48,9 @@ export class PanZoomState {
     if (!instance || !viewport) return;
     const { width, height, realZoom } = instance.getSizes();
     const pan = instance.getPan();
+    const parent = this.svg?.parentElement;
+    // Every step of the camera takes a snapshot: what has to be measured is only measured
+    // when it is asked for.
     return {
       bounds: {
         height: height / realZoom,
@@ -55,10 +58,11 @@ export class PanZoomState {
         x: -pan.x / realZoom,
         y: -pan.y / realZoom
       },
-      content: viewport.getBBox(),
-      offset: {
-        x: this.svg?.parentElement?.offsetLeft ?? 0,
-        y: this.svg?.parentElement?.offsetTop ?? 0
+      get content() {
+        return viewport.getBBox();
+      },
+      get offset() {
+        return { x: parent?.offsetLeft ?? 0, y: parent?.offsetTop ?? 0 };
       },
       percent: realZoom * 100
     };
@@ -82,6 +86,34 @@ export class PanZoomState {
     if (!this.pzoom) return;
     const { width, height, realZoom } = this.pzoom.getSizes();
     this.pzoom.pan({ x: width / 2 - x * realZoom, y: height / 2 - y * realZoom });
+  }
+
+  /** Moves to a place instead of jumping there, so that it is clear where it is. */
+  public glideTo(x: number, y: number): void {
+    const instance = this.pzoom;
+    if (!instance || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.centerOn(x, y);
+      return;
+    }
+    const { width, height, realZoom } = instance.getSizes();
+    const from = instance.getPan();
+    const to = { x: width / 2 - x * realZoom, y: height / 2 - y * realZoom };
+    let last = from;
+    let start: number | undefined;
+    const step = (now: number): void => {
+      if (this.pzoom !== instance) return;
+      const at = instance.getPan();
+      // Someone moved the canvas in the meantime, and knows better.
+      if (Math.hypot(at.x - last.x, at.y - last.y) > 1 || instance.getSizes().realZoom !== realZoom)
+        return;
+      start ??= now;
+      const progress = Math.min(1, (now - start) / 220);
+      const eased = 1 - (1 - progress) ** 3;
+      last = { x: from.x + (to.x - from.x) * eased, y: from.y + (to.y - from.y) * eased };
+      instance.pan(last);
+      if (progress < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
 
   public fitElements(elements: SVGGraphicsElement[]): void {
@@ -111,7 +143,7 @@ export class PanZoomState {
     this.fitElements(this.selected);
   }
 
-  public restoreViewport(view: CanvasViewport): void {
+  public restoreViewport(view: Pick<CanvasViewport, 'bounds' | 'percent'>): void {
     if (!this.pzoom) return;
     const base = this.pzoom.getSizes().realZoom / this.pzoom.getZoom();
     this.pzoom.zoom(view.percent / 100 / base);

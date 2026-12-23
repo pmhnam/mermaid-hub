@@ -1,5 +1,6 @@
 <script lang="ts">
   import { sourcePosition } from '$/util/sourcePosition';
+  import { changedPart } from '$/util/changedPart';
   import { publishSourceCursor } from '$/util/canvasEvents';
   import type { EditorProps, SourceRange } from '$/types';
   import { env } from '$/util/env';
@@ -242,14 +243,20 @@
     if (!collaboration && newText !== currentText) {
       isUpdatingFromState = true;
       try {
-        editor.setScrollTop(0);
+        // On Windows the editor ends its lines differently from the code.
+        const shown = model.getValue(monaco.editor.EndOfLinePreference.LF);
+        const change = changedPart(shown, newText.replaceAll('\r\n', '\n'));
+        // Another document starts at the top; a change in this one leaves the view alone.
+        const scrollTop = change.kept < newText.length / 2 ? 0 : editor.getScrollTop();
         editor.pushUndoStop();
         editor.executeEdits('updateCode', [
           {
-            range: model.getFullModelRange(),
-            text: newText
+            range: rangeIn(shown, change),
+            text: change.text
           }
         ]);
+        // The edit itself scrolls to the cursor.
+        editor.setScrollTop(scrollTop);
         editor.pushUndoStop();
         currentText = newText;
       } finally {

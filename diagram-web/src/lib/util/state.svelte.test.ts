@@ -1,6 +1,6 @@
 import type { State } from '$lib/types';
 import { flushSync } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   defaultState,
   inputState,
@@ -10,6 +10,7 @@ import {
   updateCode,
   updateCodeStore,
   updateConfig,
+  updateViewport,
   verifyState
 } from './state.svelte';
 
@@ -37,6 +38,7 @@ describe('update functions called from effects', () => {
     ['updateCodeStore', () => updateCodeStore({})],
     ['updateCode', () => updateCode('graph TD\n inside-effect')],
     ['updateConfig', () => updateConfig('{"theme":"default"}')],
+    ['updateViewport', () => updateViewport({ x: 3, y: 4 }, 2)],
     ['toggleDarkTheme', () => toggleDarkTheme(false)],
     ['replaceInputState', () => replaceInputState({ ...defaultState })],
     ['verifyState', () => verifyState()],
@@ -84,5 +86,39 @@ describe('update functions persist input state', () => {
     verifyState();
     expect(inputState.panZoom).toBe(true);
     expect(readStoredState().panZoom).toBe(true);
+  });
+});
+
+describe('updateViewport', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    replaceInputState({ ...defaultState });
+  });
+  afterEach(() => {
+    vi.runAllTimers();
+    vi.useRealTimers();
+  });
+
+  it('knows the position at once and stores it once the canvas rests', () => {
+    updateViewport({ x: 1, y: 1 }, 1);
+    vi.advanceTimersByTime(200);
+    updateViewport({ x: 5, y: 6 }, 2);
+    expect(inputState.pan).toEqual({ x: 5, y: 6 });
+    vi.advanceTimersByTime(200);
+    expect(readStoredState().pan).toBeUndefined();
+    vi.advanceTimersByTime(50);
+    expect(readStoredState()).toMatchObject({ pan: { x: 5, y: 6 }, zoom: 2 });
+  });
+
+  it('is stored along with any other change', () => {
+    updateViewport({ x: 7, y: 8 }, 3);
+    updateCode('graph TD\n with-position');
+    expect(readStoredState()).toMatchObject({ pan: { x: 7, y: 8 }, zoom: 3 });
+  });
+
+  it('is stored when the page is closed right after moving', () => {
+    updateViewport({ x: 9, y: 9 }, 1.5);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(readStoredState()).toMatchObject({ pan: { x: 9, y: 9 }, zoom: 1.5 });
   });
 });

@@ -123,6 +123,7 @@ let processRevision = 0;
 // initURLSubscription has run). Only called from update(), which suppresses
 // dependency tracking.
 const persistAndProcess = (): void => {
+  persistViewport.cancel();
   const snapshot = $state.snapshot(input) as State;
   writeJSON(CODE_STORE_KEY, snapshot);
   const revision = ++processRevision;
@@ -130,6 +131,20 @@ const persistAndProcess = (): void => {
     if (revision !== processRevision) return;
     validatedCurrent = processed;
     updateHash?.(processed.serialized);
+  });
+};
+
+// The camera moves many times a second. Where it is counts at once, and is stored once it rests.
+const persistViewport = debounce(() => persistAndProcess(), 250);
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => persistViewport.flush());
+}
+
+export const updateViewport = (pan: State['pan'], zoom: State['zoom']): void => {
+  untrack(() => {
+    input.pan = pan;
+    input.zoom = zoom;
+    persistViewport();
   });
 };
 

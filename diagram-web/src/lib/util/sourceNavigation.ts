@@ -215,19 +215,9 @@ const annotateNestedRanges = (
       const identifier = nodeIdentifier(node, svg);
       const fields = identifier ? index.children.get(identifier) : undefined;
       if (!fields?.length) continue;
-      const fieldGroups = [
-        ...node.querySelectorAll('.attribute-type'),
-        ...node.querySelectorAll('.attribute-name'),
-        ...node.querySelectorAll('.attribute-keys'),
-        ...node.querySelectorAll('.attribute-comment')
-      ];
-      for (const fieldGroup of fieldGroups) {
-        const className = [...fieldGroup.classList].find((name) => name.startsWith('attribute-'));
-        if (!className) continue;
-        const siblings = [...node.querySelectorAll(`.${className}`)];
-        const fieldIndex = siblings.indexOf(fieldGroup);
-        if (fields[fieldIndex]) setSourceRange(fieldGroup, fields[fieldIndex]);
-      }
+      for (const className of ['type', 'name', 'keys', 'comment'])
+        for (const [fieldIndex, cell] of node.querySelectorAll(`.attribute-${className}`).entries())
+          if (fields[fieldIndex]) setSourceRange(cell, fields[fieldIndex]);
       [...node.querySelectorAll('.row-rect-even, .row-rect-odd')].forEach((row, rowIndex) => {
         if (fields[rowIndex]) setSourceRange(row, fields[rowIndex]);
       });

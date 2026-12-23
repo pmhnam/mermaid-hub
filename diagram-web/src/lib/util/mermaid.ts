@@ -2,7 +2,7 @@ import { diagramData } from '@mermaid-js/examples';
 import elkLayouts from '@mermaid-js/layout-elk';
 import tidyTreeLayouts from '@mermaid-js/layout-tidy-tree';
 import zenuml from '@mermaid-js/mermaid-zenuml';
-import type { MermaidConfig, RenderResult } from 'mermaid';
+import type { MermaidConfig, ParseResult, RenderResult } from 'mermaid';
 import mermaid from 'mermaid';
 
 mermaid.registerLayoutLoaders([...elkLayouts, ...tidyTreeLayouts]);
@@ -12,9 +12,18 @@ const init = mermaid.registerExternalDiagrams([zenuml]);
 // cannot change the theme of the diagram that is being drawn at the same time.
 let lastRender: Promise<unknown> = Promise.resolve();
 
+// An edit on the canvas is checked first and then shown, and moving things only changes
+// positions: the same code comes by several times, and reading a large diagram is slow.
+let lastParse: { code: string; result: ParseResult } | undefined;
+let lastConfig = '';
+
 export const render = (config: MermaidConfig, code: string, id: string): Promise<RenderResult> => {
   const result = lastRender.then(async () => {
     await init;
+    // What the code may contain also depends on the configuration.
+    const nextConfig = JSON.stringify(config);
+    if (nextConfig !== lastConfig) lastParse = undefined;
+    lastConfig = nextConfig;
     // Should be able to call this multiple times without any issues.
     mermaid.initialize(config);
     return await mermaid.render(id, code);
@@ -24,7 +33,10 @@ export const render = (config: MermaidConfig, code: string, id: string): Promise
 };
 
 export const parse = async (code: string) => {
-  return await mermaid.parse(code);
+  if (lastParse?.code === code) return lastParse.result;
+  const result = await mermaid.parse(code);
+  lastParse = { code, result };
+  return result;
 };
 
 /**

@@ -1,28 +1,35 @@
-import debounce from 'lodash-es/debounce';
-
 let shouldSync = true;
-let updater: () => void;
+let updater: (() => void) | undefined;
 let renderPromise: Promise<void> | undefined;
 let resolveRenderPromise: (() => void) | undefined;
-const renderDelay = 1000;
+let timer: ReturnType<typeof setTimeout> | undefined;
 const slowRenderThreshold = 150;
+const shortestDelay = 300;
+const longestDelay = 1000;
+let renderDelay = longestDelay;
 
-const debouncedRender = debounce(() => {
-  shouldSync = true;
-  updater();
-}, renderDelay);
+const debouncedRender = () => {
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    shouldSync = true;
+    updater?.();
+  }, renderDelay);
+};
 
+/** After a slow drawing the next ones wait for a pause in typing, longer the slower it was. */
 export const recordRenderTime = (renderTimeMs: number, updaterFunction: () => void): void => {
   resolveRenderPromise?.();
   updater = updaterFunction;
   const isSlow = renderTimeMs > slowRenderThreshold;
+  renderDelay = Math.min(longestDelay, Math.max(shortestDelay, renderTimeMs * 1.5));
   if (!shouldSync) {
     debouncedRender();
   }
   shouldSync = !isSlow;
 };
 
-export const shouldRefreshView = (): boolean => {
+/** @param now - a single deliberate change, which nobody is still typing. */
+export const shouldRefreshView = (now = false): boolean => {
   if (!renderPromise) {
     renderPromise = new Promise((resolve) => {
       resolveRenderPromise = () => {
@@ -32,6 +39,7 @@ export const shouldRefreshView = (): boolean => {
     });
   }
 
+  if (now) return true;
   if (!shouldSync) {
     debouncedRender();
   }

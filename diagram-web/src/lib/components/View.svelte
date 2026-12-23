@@ -5,7 +5,7 @@
   import { PanZoomState } from '$/util/panZoom';
   import { previewUpdates } from '$/util/previewUpdates.svelte';
   import { renderAndPlaceDiagram } from '$/util/renderView';
-  import { updateCodeStore, validatedState } from '$/util/state.svelte';
+  import { updateCodeStore, updateViewport, validatedState } from '$/util/state.svelte';
   import { saveStatistics } from '$/util/stats';
   import { annotateSvgSourceNavigation, sourceRangeForSvgTarget } from '$lib/util/sourceNavigation';
   import PreviewErrorOverlay from './PreviewErrorOverlay.svelte';
@@ -139,7 +139,7 @@
   // Set up panZoom state observer to update the store when pan/zoom changes
   const setupPanZoomObserver = () => {
     panZoomState.onPanZoomChange = (pan, zoom) => {
-      updateCodeStore({ pan, zoom });
+      updateViewport(pan, zoom);
     };
   };
 
@@ -222,7 +222,9 @@
           }
         }
 
-        if (renderedAppearance === appearance && !shouldRefreshView()) {
+        // The canvas already has the code of an edit made on it.
+        const editedHere = canvas.code === state.code && canvas.config === state.mermaid;
+        if (renderedAppearance === appearance && !shouldRefreshView(editedHere)) {
           return;
         }
 
@@ -516,6 +518,9 @@
   }
   #container:has(:global(svg:focus-visible)) {
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--canvas-select) 60%, transparent);
+  }
+  #view :global(.canvas-leaving) {
+    visibility: hidden;
   }
   #view :global(.canvas-dimmed) {
     opacity: 0.16;

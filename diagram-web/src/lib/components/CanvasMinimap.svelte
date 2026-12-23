@@ -5,11 +5,12 @@
   import MapIcon from '~icons/material-symbols/map-outline-rounded';
   let { model }: { model: CanvasModel } = $props();
   let open = $state(false);
-  let frame = $state<CanvasViewport>();
-  let nodes = $state<{ id: string; bounds: Bounds }[]>([]);
+  let frame = $state.raw<CanvasViewport>();
+  let nodes = $state.raw<{ id: string; bounds: Bounds }[]>([]);
   let map: SVGSVGElement | undefined = $state();
   $effect(() => {
-    const graph = model.graph;
+    const { graph } = model;
+    if (!open) return;
     return model.camera.subscribe(() => {
       frame = model.camera.snapshot();
       const viewport = model.camera.viewport();
@@ -33,13 +34,13 @@
   };
 </script>
 
-{#if nodes.length && frame}
+{#if model.graph.nodes.length}
   <div data-canvas-chrome class="canvas-bar" data-testid="canvas-minimap">
     <button
       class="flex w-full items-center justify-center gap-1 rounded-xl px-3 py-1.5 text-xs"
       aria-expanded={open}
       onclick={() => (open = !open)}><MapIcon class="size-4" />Minimap {open ? '−' : '+'}</button>
-    {#if open && bounds}
+    {#if open && bounds && frame}
       <svg
         bind:this={map}
         width="176"

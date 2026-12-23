@@ -111,7 +111,7 @@ export const holdView = (
     const to = after.get(anchor);
     const shift = from && to ? { x: to.x - from.x, y: to.y - from.y } : { x: 0, y: 0 };
     camera.restoreViewport({
-      ...view,
+      percent: view.percent,
       bounds: { ...view.bounds, x: view.bounds.x + shift.x, y: view.bounds.y + shift.y }
     });
   };

@@ -16,6 +16,7 @@
   import { applyVisualLayout } from '$/visual/drag';
   import { previewUpdates } from '$/util/previewUpdates.svelte';
   import { adapterFor } from '$/visual/edit';
+  import { taggedElements } from '$/visual/edit/tagged';
   import { applyEdits, EditError } from '$/visual/edit/textEdits';
   import type {
     ConnectMode,
@@ -192,13 +193,7 @@
   // ---------------------------------------------------------------------------
 
   const elementsOf = (target: ElementRef): Element[] =>
-    bound
-      ? [...bound.svg.querySelectorAll('[data-ve-kind]')].filter(
-          (element) =>
-            element.getAttribute('data-ve-kind') === target.kind &&
-            element.getAttribute('data-ve-id') === target.id
-        )
-      : [];
+    bound ? taggedElements(bound.svg, target) : [];
 
   const visibleOf = (target: ElementRef): Element[] =>
     elementsOf(target).filter((element) => !element.hasAttribute('data-ve-hit'));
@@ -310,7 +305,7 @@
     )
       return;
     const bounds = elementBounds(element, viewport);
-    model.camera.centerOn(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    model.camera.glideTo(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   };
 
   // Parts of a bigger element (a column, a class member) hang the toolbar on
@@ -624,7 +619,7 @@
       const remove = description.actions.find((action) => action.id === 'delete');
       if (remove?.op) {
         event.preventDefault();
-        void run(remove.op);
+        void run(remove.op, { removes: true });
       }
     } else if (event.key === 'Enter' && description.text && !target?.closest('button, a')) {
       event.preventDefault();
@@ -654,9 +649,44 @@
   // Operations
   // ---------------------------------------------------------------------------
 
+  const painted = (): Promise<void> =>
+    new Promise((resolve) => {
+      const done = (): void => {
+        clearTimeout(timer);
+        resolve();
+      };
+      // Frames stop in a tab that is not visible.
+      const timer = setTimeout(done, 60);
+      requestAnimationFrame(() => setTimeout(done, 0));
+    });
+
+  /** Takes what is being deleted off the canvas at once, ahead of the new drawing. */
+  const hideSelected = (): (() => void) => {
+    const nodes = model.selection.filter((item) => item.kind === 'node');
+    const elements = new Set<Element>([
+      ...(selection ? elementsOf(selection) : []),
+      ...nodes.flatMap((node) => node.elements),
+      ...model.graph.edges
+        .filter((edge) => edge.nodeIds.some((id) => nodes.some((node) => node.id === id)))
+        .flatMap((edge) => edge.elements)
+    ]);
+    for (const element of elements) element.classList.add('canvas-leaving');
+    return () => {
+      for (const element of elements) element.classList.remove('canvas-leaving');
+    };
+  };
+
+  /** Adds something once the previous change is drawn, so that quick presses all count. */
+  const add = async (op: EditOp, at?: Point): Promise<void> => {
+    const deadline = Date.now() + 4000;
+    while ((busy || (bound && bound.source !== model.code)) && Date.now() < deadline)
+      await painted();
+    await run(op, { at });
+  };
+
   const run = async (
     op: EditOp | undefined,
-    options: { at?: Point; keepPanel?: boolean; layout?: VisualLayout } = {}
+    options: { at?: Point; keepPanel?: boolean; layout?: VisualLayout; removes?: boolean } = {}
   ): Promise<boolean> => {
     if (!op || !adapter || !bound || busy) return false;
     if (!options.keepPanel) openMenu = null;
@@ -687,7 +717,7 @@
       return false;
     }
 
-    const from = bound.svg;
+    const { source, svg: from } = bound;
     if (result.edits.length) {
       const visualLayout = result.resetLayout
         ? emptyVisualLayout(model.layout.engine)
@@ -698,19 +728,29 @@
               { ...model.layout, mode: 'manual' as const }
             : options.layout;
       busy = true;
-      const applied = await model
-        .editDocument(
-          {
-            code: applyEdits(bound.source, result.edits),
-            config: model.config,
-            ...(result.resetLayout ? { resetView: true } : {}),
-            ...(visualLayout ? { visualLayout } : {})
-          },
-          result.rename
-        )
-        .finally(() => {
-          busy = false;
-        });
+      const restore = options.removes ? hideSelected() : undefined;
+      // Let the press be seen before the drawing takes over the page.
+      await painted();
+      // Someone else may have changed the code in the meantime.
+      const current = model.code === source;
+      if (!current) model.message = 'The code has just changed. Try again.';
+      let applied = false;
+      try {
+        applied =
+          current &&
+          (await model.editDocument(
+            {
+              code: applyEdits(source, result.edits),
+              config: model.config,
+              ...(result.resetLayout ? { resetView: true } : {}),
+              ...(visualLayout ? { visualLayout } : {})
+            },
+            result.rename
+          ));
+      } finally {
+        busy = false;
+        if (!applied) restore?.();
+      }
       if (!applied) return false;
       model.message = '';
     }
@@ -844,7 +884,7 @@
       startEdit();
       return;
     }
-    void run(action.op);
+    void run(action.op, { removes: action.id === 'delete' });
   };
 
   const isStyling = (action: EditAction | undefined): boolean =>
@@ -1058,11 +1098,7 @@
       openMenu ? 'z-40' : 'z-20'
     ]}>
     {#if paletteItems.length && !model.presenting}
-      <InsertToolbar
-        items={paletteItems}
-        {layer}
-        disabled={locked}
-        onadd={(op, at) => run(op, { at })} />
+      <InsertToolbar items={paletteItems} {layer} disabled={locked} onadd={add} />
     {/if}
 
     {#if isEmpty && !model.presenting}
