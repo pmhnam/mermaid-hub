@@ -8,6 +8,7 @@
   import { defaultState } from '$lib/constants';
   import { ApiClient, ApiError } from '$lib/product/api';
   import { CollaborativeDocumentController } from '$lib/product/collaboration/CollaborativeDocumentController';
+  import { ticketsAhead } from '$lib/product/collaboration/lifecycle';
   import PreviewCursors from '$lib/product/collaboration/PreviewCursors.svelte';
   import {
     presenceInitials,
@@ -138,6 +139,7 @@
         return;
       }
 
+      const getTicket = ticketsAhead(() => api.createPublicCollaborationTicket(token));
       const sharedDiagram = await api.resolvePublicDiagram(token);
       if (routeDestroyed) return;
       if (!isPublicLinkMode(sharedDiagram.mode)) {
@@ -151,7 +153,7 @@
         apiBaseUrl: import.meta.env.MERMAID_API_URL ?? '',
         browserOrigin: window.location.origin,
         diagramId: sharedDiagram.id,
-        getTicket: () => api.createPublicCollaborationTicket(token),
+        getTicket,
         user: publicGuestIdentity(sessionStorage, sharedDiagram.id)
       });
       controller = collaboration;

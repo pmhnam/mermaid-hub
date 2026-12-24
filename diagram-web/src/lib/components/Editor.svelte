@@ -1,9 +1,8 @@
 <script lang="ts">
-  import DesktopEditor from '$/components/DesktopEditor.svelte';
-  import MobileEditor from '$/components/MobileEditor.svelte';
   import Snippets from '$/components/Snippets.svelte';
   import { Button } from '$/components/ui/button';
   import { TID } from '$/constants';
+  import { afterFirstRender } from '$/util/autoSync';
   import { notify } from '$/util/notify';
   import {
     inputState,
@@ -13,6 +12,7 @@
     validatedState
   } from '$lib/util/state.svelte';
   import { debounce } from 'lodash-es';
+  import type { Component } from 'svelte';
   import ExclamationCircleIcon from '~icons/material-symbols/error-outline-rounded';
 
   import type { Snippet } from '$/snippets/catalog';
@@ -33,6 +33,42 @@
       updateConfig(text);
     }
   };
+
+  // Both editors are large. Each is loaded only where it is used, once the diagram is drawn.
+  let editorBox: HTMLDivElement | undefined = $state();
+  let isShown = $state(false);
+  let CodeEditor = $state.raw<Component<EditorProps>>();
+  let hasFailed = $state(false);
+  $effect(() => {
+    if (!editorBox || isShown) return;
+    // A closed panel is still there, without a size.
+    const observer = new ResizeObserver(([{ contentRect }]) => {
+      isShown = contentRect.width > 0 && contentRect.height > 0;
+    });
+    observer.observe(editorBox);
+    return () => observer.disconnect();
+  });
+  $effect(() => {
+    if (!isShown) return;
+    const load = isMobile
+      ? () => import('$/components/MobileEditor.svelte')
+      : () => import('$/components/DesktopEditor.svelte');
+    let isCurrent = true;
+    afterFirstRender()
+      .then(load)
+      .then(
+        (loaded) => {
+          if (isCurrent) CodeEditor = loaded.default;
+        },
+        (error: unknown) => {
+          console.error('editor failed to load', error);
+          if (isCurrent) hasFailed = true;
+        }
+      );
+    return () => {
+      isCurrent = false;
+    };
+  });
 
   let insertionRequest = $state.raw<SourceInsertionRequest>();
   let insertions = 0;
@@ -97,13 +133,23 @@
 </script>
 
 <div class="flex h-full flex-col">
-  {#if isMobile}
-    <div class="min-h-0 flex-1">
-      <MobileEditor {collaboration} {insertionRequest} {onUpdate} {selectionRequest} />
-    </div>
-  {:else}
-    <DesktopEditor {collaboration} {insertionRequest} {onUpdate} {selectionRequest} />
-  {/if}
+  <div bind:this={editorBox} class="min-h-0 flex-1">
+    {#if CodeEditor}
+      <CodeEditor {collaboration} {insertionRequest} {onUpdate} {selectionRequest} />
+    {:else if hasFailed}
+      <div
+        class="grid h-full place-content-center justify-items-center gap-3 p-4 text-center text-sm"
+        role="alert">
+        <p>The code editor could not be loaded. There may be a newer version of this page.</p>
+        <Button size="sm" variant="outline" onclick={() => window.location.reload()}
+          >Reload page</Button>
+      </div>
+    {:else}
+      <p class="grid h-full place-items-center p-4 text-sm text-muted-foreground" role="status">
+        Loading editor…
+      </p>
+    {/if}
+  </div>
   {#if showError && validatedState.current.error instanceof Error}
     <div class="flex flex-col text-sm" data-testid={TID.errorContainer}>
       <div class="flex items-center justify-between gap-2 bg-slate-900 p-2 text-white">
@@ -133,7 +179,7 @@
       </output>
     </div>
   {/if}
-  {#if validatedState.current.editorMode === 'code' && !collaboration?.readOnly}
+  {#if CodeEditor && validatedState.current.editorMode === 'code' && !collaboration?.readOnly}
     <Snippets code={validatedState.current.code} onpick={insertSnippet} />
   {/if}
 </div>

@@ -1,5 +1,5 @@
 import { defaultState } from '$/constants';
-import { getSampleDiagrams } from '$/util/mermaid';
+import { getSampleDiagrams } from '$/util/sampleDiagrams';
 
 export interface DiagramTemplate {
   code: string;

@@ -3,7 +3,7 @@
   import Card from '$/components/Card/Card.svelte';
   import { Button, buttonVariants } from '$/components/ui/button';
   import * as Popover from '$/components/ui/popover';
-  import { getSampleDiagrams, type SampleExample } from '$/util/mermaid';
+  import { getSampleDiagrams, type SampleExample } from '$/util/sampleDiagrams';
   import { checkpointCurrentState } from '$/components/History/historyState.svelte';
   import { notify } from '$lib/util/notify';
   import { replaceInputState, updateCode } from '$lib/util/state.svelte';

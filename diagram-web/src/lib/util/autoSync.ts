@@ -8,6 +8,26 @@ const shortestDelay = 300;
 const longestDelay = 1000;
 let renderDelay = longestDelay;
 
+let settleFirstRender: () => void;
+const firstRender = new Promise<void>((resolve) => {
+  settleFirstRender = resolve;
+});
+
+/** The canvas shows something: a drawing, or what is wrong with the code. */
+export const recordFirstRender = (): void => {
+  // Only once it is painted. Code from the cache would otherwise run before that.
+  requestAnimationFrame(() => setTimeout(settleFirstRender));
+};
+
+/** For large code that the drawing can do without. It waits for the drawing, but not for ever. */
+export const afterFirstRender = (longestWait = 3000): Promise<void> =>
+  Promise.race([
+    firstRender,
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, longestWait);
+    })
+  ]);
+
 const debouncedRender = () => {
   clearTimeout(timer);
   timer = setTimeout(() => {
@@ -19,6 +39,7 @@ const debouncedRender = () => {
 /** After a slow drawing the next ones wait for a pause in typing, longer the slower it was. */
 export const recordRenderTime = (renderTimeMs: number, updaterFunction: () => void): void => {
   resolveRenderPromise?.();
+  recordFirstRender();
   updater = updaterFunction;
   const isSlow = renderTimeMs > slowRenderThreshold;
   renderDelay = Math.min(longestDelay, Math.max(shortestDelay, renderTimeMs * 1.5));

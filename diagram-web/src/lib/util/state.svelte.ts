@@ -1,7 +1,7 @@
 import { defaultState } from '$/constants';
 import type { State, ValidatedState } from '$/types';
 import { resolve } from '$app/paths';
-import { debounce, get as lodashGet } from 'lodash-es';
+import { debounce, get as lodashGet, isEqual } from 'lodash-es';
 import type { MermaidConfig } from 'mermaid';
 import { untrack } from 'svelte';
 import { env } from './env';
@@ -117,6 +117,15 @@ const processState = async (state: State) => {
 // Replaces the old URL-hash store subscription; assigned by initURLSubscription.
 let updateHash: ReturnType<typeof debounce> | undefined;
 let processRevision = 0;
+let publishedRevision = 0;
+
+// What a drawing is made from. Where the camera stands is not part of it.
+const drawnFrom = ['code', 'mermaid', 'panZoom', 'rough', 'visualLayout'] as const;
+
+/** Whether the input is another drawing than `validatedState`, and is still being checked. */
+export const isNewDrawingPending = (): boolean =>
+  publishedRevision !== processRevision &&
+  untrack(() => drawnFrom.some((key) => !isEqual(input[key], validatedCurrent[key])));
 
 // Persist the current input state and asynchronously re-validate it,
 // publishing the result to `validatedState` (and the URL hash, once
@@ -129,6 +138,7 @@ const persistAndProcess = (): void => {
   const revision = ++processRevision;
   void processState(snapshot).then((processed) => {
     if (revision !== processRevision) return;
+    publishedRevision = revision;
     validatedCurrent = processed;
     updateHash?.(processed.serialized);
   });

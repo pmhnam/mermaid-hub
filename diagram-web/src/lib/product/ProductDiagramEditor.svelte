@@ -10,6 +10,7 @@
   import { ApiError } from '$lib/product/api';
   import { auth } from '$lib/product/auth.svelte';
   import { CollaborativeDocumentController } from '$lib/product/collaboration/CollaborativeDocumentController';
+  import { ticketsAhead } from '$lib/product/collaboration/lifecycle';
   import PreviewCursors from '$lib/product/collaboration/PreviewCursors.svelte';
   import { presenceRevision, type RemotePreviewCursor } from '$lib/product/collaboration/presence';
   import EditorHeader from '$lib/product/EditorHeader.svelte';
@@ -218,6 +219,7 @@
       return;
     }
     try {
+      const getTicket = ticketsAhead(() => auth.api.createCollaborationTicket(diagramId));
       const loadedDiagram = await auth.api.getDiagram(diagramId);
       if (routeDestroyed) return;
       if (loadedDiagram.workspaceId !== workspaceId) {
@@ -230,7 +232,7 @@
         apiBaseUrl: import.meta.env.MERMAID_API_URL ?? '',
         browserOrigin: window.location.origin,
         diagramId,
-        getTicket: () => auth.api.createCollaborationTicket(diagramId),
+        getTicket,
         user: auth.current.user
       });
       controller = collaboration;
@@ -266,7 +268,6 @@
             visualLayout: currentVisualLayout
           });
           loaded = true;
-          void loadVersions();
         }
       });
       cleanup = () => {

@@ -3,7 +3,6 @@
   import { Button } from '$/components/ui/button';
   import { importSql } from '$/sql/mermaidSql';
   import type { SqlDialect } from '$/sql/types';
-  import { parse } from '$/util/mermaid';
   import { tick } from 'svelte';
   let {
     open = $bindable(false),
@@ -48,6 +47,7 @@
     await tick();
     try {
       const next = importSql(source, database);
+      const { parse } = await import('$/util/mermaid');
       await parse(next.code);
       result = next;
       previewInput = source;

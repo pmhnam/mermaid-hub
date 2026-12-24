@@ -16,9 +16,12 @@ test('manages a diagram from the menus and holds the drawing back without Auto-U
   const [{ id: workspaceId }] = await (
     await page.request.get('/api/workspaces', { headers })
   ).json();
+  // Large enough for a drawing to count as slow. The next one then waits while someone is typing.
+  const steps = Array.from({ length: 60 }, (_, step) => `  A --> S${step}[Step ${step}]`);
+  const currentContent = ['flowchart TD', '  A[Start]', ...steps].join('\n');
   const created = await page.request.post(`/api/workspaces/${workspaceId}/diagrams`, {
     headers,
-    data: { currentConfig: '{}', currentContent: 'flowchart TD\n  A[Start]', title: 'Plan' }
+    data: { currentConfig: '{}', currentContent, title: 'Plan' }
   });
   const { id } = await created.json();
   await page.goto(`/workspace/${workspaceId}/diagram/${id}`);

@@ -1,5 +1,4 @@
 import type { MermaidConfig } from 'mermaid';
-import { Svg2Roughjs } from 'svg2roughjs';
 import { render as renderDiagram } from './mermaid';
 import { diagramForAppearance } from './diagramAppearance';
 
@@ -7,6 +6,12 @@ export interface PlacedDiagram {
   diagramType?: string;
   graphDiv?: SVGSVGElement;
 }
+
+/** Text is measured while drawing, so the font that this site brings along has to be there. */
+const loadSiteFont = async (code: string, config: MermaidConfig): Promise<void> => {
+  if (!`${code}${JSON.stringify(config)}`.includes('Recursive')) return;
+  await document.fonts.load('16px "Recursive Variable"', code).catch(() => undefined);
+};
 
 /**
  * Renders the diagram and places the resulting SVG into the container,
@@ -34,6 +39,9 @@ export const renderAndPlaceDiagram = async ({
 }): Promise<PlacedDiagram> => {
   const containerSelector = `#${container.id}`;
   delete container.dataset.processed;
+  // Loaded first, or the plain drawing would show before the sketch of it.
+  const sketching = rough ? await import('svg2roughjs') : undefined;
+  await loadSiteFont(code, config);
   const rendered = diagramForAppearance(code, config, appearance);
   const { svg, bindFunctions, diagramType } = await renderDiagram(
     rendered.config,
@@ -48,8 +56,8 @@ export const renderAndPlaceDiagram = async ({
   if (!graphDiv) {
     throw new Error('graph-div not found');
   }
-  if (rough) {
-    const svg2roughjs = new Svg2Roughjs(containerSelector);
+  if (sketching) {
+    const svg2roughjs = new sketching.Svg2Roughjs(containerSelector);
     svg2roughjs.svg = graphDiv;
     await svg2roughjs.sketch();
     graphDiv.remove();

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   defaultState,
   inputState,
+  isNewDrawingPending,
   loadState,
   replaceInputState,
   toggleDarkTheme,
@@ -11,6 +12,7 @@ import {
   updateCodeStore,
   updateConfig,
   updateViewport,
+  validatedState,
   verifyState
 } from './state.svelte';
 
@@ -86,6 +88,45 @@ describe('update functions persist input state', () => {
     verifyState();
     expect(inputState.panZoom).toBe(true);
     expect(readStoredState().panZoom).toBe(true);
+  });
+});
+
+describe('isNewDrawingPending', () => {
+  it('lasts until the latest change has been checked', async () => {
+    updateCode('graph TD\n first-change');
+    updateCode('graph TD\n last-change');
+    expect(isNewDrawingPending()).toBe(true);
+    expect(validatedState.current.code).not.toContain('last-change');
+
+    await vi.waitFor(() => expect(isNewDrawingPending()).toBe(false));
+    expect(validatedState.current.code).toContain('last-change');
+  });
+
+  it('ends for code with a mistake in it too', async () => {
+    updateCode('graph TD\n A[never closed');
+    expect(isNewDrawingPending()).toBe(true);
+    await vi.waitFor(() => expect(isNewDrawingPending()).toBe(false));
+    expect(validatedState.current.error).toBeDefined();
+  });
+
+  it('is not about the camera when the same diagram is opened again', async () => {
+    const visualLayout = {
+      engine: 'dagre',
+      mode: 'manual',
+      offsets: { a: { x: 1, y: 2 } }
+    } as const;
+    updateCodeStore({ code: 'graph TD\n a', visualLayout });
+    await vi.waitFor(() => expect(validatedState.current.code).toBe('graph TD\n a'));
+
+    updateCodeStore({
+      code: 'graph TD\n a',
+      pan: { x: 5, y: 5 },
+      visualLayout: structuredClone(visualLayout),
+      zoom: 2
+    });
+    expect(isNewDrawingPending()).toBe(false);
+    updateCodeStore({ visualLayout: { ...visualLayout, offsets: { a: { x: 3, y: 2 } } } });
+    expect(isNewDrawingPending()).toBe(true);
   });
 });
 

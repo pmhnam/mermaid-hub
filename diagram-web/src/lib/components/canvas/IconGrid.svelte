@@ -1,6 +1,6 @@
 <script lang="ts">
   import { COMMON_ICONS, loadAllIcons, searchIcons, type CatalogIcon } from '$/visual/iconCatalog';
-  import FontAwesomeCSS from '$/components/FontAwesomeCSS.svelte';
+  import { onMount } from 'svelte';
   import ClearIcon from '~icons/material-symbols/close-rounded';
 
   let {
@@ -15,6 +15,8 @@
   let query = $state('');
   let all = $state.raw<CatalogIcon[]>();
   let failed = $state(false);
+
+  onMount(() => void import('$/components/FontAwesomeCSS.svelte'));
 
   $effect(() => {
     if (!query.trim() || all) return;
@@ -32,7 +34,6 @@
   );
 </script>
 
-<FontAwesomeCSS />
 <h2 class="mb-4 text-center text-lg font-semibold">Choose an icon…</h2>
 <label
   class="mb-3 flex h-10 shrink-0 items-center gap-2 rounded-md border border-[var(--canvas-soft-ink)] px-3 focus-within:border-2 focus-within:border-[var(--canvas-teal)] focus-within:px-[11px]">

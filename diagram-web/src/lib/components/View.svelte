@@ -1,11 +1,16 @@
 <script lang="ts">
   import type { State, ValidatedState } from '$/types';
   import type { SourceRange } from '$lib/types';
-  import { recordRenderTime, shouldRefreshView } from '$/util/autoSync';
+  import { recordFirstRender, recordRenderTime, shouldRefreshView } from '$/util/autoSync';
   import { PanZoomState } from '$/util/panZoom';
   import { previewUpdates } from '$/util/previewUpdates.svelte';
   import { renderAndPlaceDiagram } from '$/util/renderView';
-  import { updateCodeStore, updateViewport, validatedState } from '$/util/state.svelte';
+  import {
+    isNewDrawingPending,
+    updateCodeStore,
+    updateViewport,
+    validatedState
+  } from '$/util/state.svelte';
   import { saveStatistics } from '$/util/stats';
   import { annotateSvgSourceNavigation, sourceRangeForSvgTarget } from '$lib/util/sourceNavigation';
   import PreviewErrorOverlay from './PreviewErrorOverlay.svelte';
@@ -155,25 +160,25 @@
    * While Auto-Update is off the drawing keeps the code it was made from. Changes made on the
    * canvas itself are drawn right away: the canvas already knows them.
    */
-  const heldBack = (
-    state: ValidatedState,
-    { auto, requested }: { auto: boolean; requested: number }
-  ): ValidatedState => {
-    const asked = requested !== answeredUpdates;
-    answeredUpdates = requested;
+  const heldBack = (state: ValidatedState, follows: boolean): ValidatedState => {
     const current = canvas.svg && !rough ? canvas : { code, config };
     const behind = state.code !== current.code || state.mermaid !== current.config;
-    previewUpdates.pending = behind && hasRenderedDiagram && !auto && !asked;
+    previewUpdates.pending = behind && hasRenderedDiagram && !follows;
     return previewUpdates.pending ? { ...state, code, error: undefined, mermaid: config } : state;
   };
 
   const handleStateChange = async (
     latest: ValidatedState,
     appearance: 'light' | 'dark',
-    updates: { auto: boolean; requested: number }
+    { auto, requested }: { auto: boolean; requested: number }
   ) => {
     if (disposed) return;
-    const state = heldBack(latest, updates);
+    // A page starts with the diagram stored last time, while the one it was opened for is still
+    // being checked. Drawing the stored one would show the wrong diagram and hold up the right one.
+    if (!hasRenderedDiagram && isNewDrawingPending()) return;
+    const asked = requested !== answeredUpdates;
+    answeredUpdates = requested;
+    const state = heldBack(latest, auto || asked);
     const startTime = Date.now();
     if (state.error !== undefined) {
       if (errorTimer) clearTimeout(errorTimer);
@@ -181,6 +186,7 @@
       errorTimer = setTimeout(() => {
         error = nextError;
       }, 1000);
+      recordFirstRender();
       return;
     }
     if (errorTimer) clearTimeout(errorTimer);
@@ -224,7 +230,7 @@
 
         // The canvas already has the code of an edit made on it.
         const editedHere = canvas.code === state.code && canvas.config === state.mermaid;
-        if (renderedAppearance === appearance && !shouldRefreshView(editedHere)) {
+        if (renderedAppearance === appearance && !shouldRefreshView(editedHere || asked)) {
           return;
         }
 

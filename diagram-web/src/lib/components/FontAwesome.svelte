@@ -1,6 +1,6 @@
 <!--
   @component
-  Exports a `waitForFontAwesomeToLoad` function that waits for FontAwesome to load.
+  Exports a `waitForFontAwesomeToLoad` function that loads FontAwesome and waits for it.
 
   Usage:
 
@@ -18,36 +18,32 @@
    * wait for the fonts to load before rendering.
    */
   export function mayContainFontAwesome(code: string) {
-    // taken from https://github.com/mermaid-js/mermaid/blob/7043892e871d0c413ec63dc1570a8ef738d15568/packages/mermaid/src/diagrams/flowchart/flowRenderer-v2.js#L63
+    // Icons are written as `fa:fa-car`, `::icon(fa fa-book)` or `<i class="fa-solid fa-car">`.
     // Not ideal, since we're looking at unparsed code.
-    const regex = /fa[blrs]?:fa-[\w-]+/g;
-    return regex.test(code);
+    return /\bfa-[\w-]/.test(code);
   }
 </script>
 
 <script lang="ts">
-  // Vite will automatically take care of adding this to our `<head>`
-  let lazyLoadFontAwesomeCSS = import('./FontAwesomeCSS.svelte');
-
-  let fontsLoaded = (async () => {
-    await lazyLoadFontAwesomeCSS;
-
+  const load = async (): Promise<void> => {
+    // Vite will automatically take care of adding this to our `<head>`
+    await import('./FontAwesomeCSS.svelte');
     // Once the stylesheet has been parsed, the fonts will be in document.fonts
-    // TODO: Maybe we should scan the CSS style sheet only, and only load FontAwesome fonts
-    await Promise.allSettled(Array.from(document.fonts, (font) => font.load()));
-  })();
+    const icons = Array.from(document.fonts).filter(({ family }) =>
+      /^["']?Font ?Awesome/i.test(family)
+    );
+    await Promise.allSettled(icons.map((font) => font.load()));
+  };
+  let fontsLoaded: Promise<void> | undefined;
 
   /**
-   * Wait for FontAwesome to load.
+   * Load FontAwesome, the first time it is needed.
    *
    * @returns A promise that resolves when FontAwesome is
    * loaded, or there was an error that we ignore.
    */
-  export async function waitForFontAwesomeToLoad() {
-    return await fontsLoaded;
+  export function waitForFontAwesomeToLoad(): Promise<void> {
+    fontsLoaded ??= load().catch((error: unknown) => console.error('icons failed to load', error));
+    return fontsLoaded;
   }
 </script>
-
-{#await lazyLoadFontAwesomeCSS then FontAwesomeCSS}
-  <FontAwesomeCSS.default />
-{/await}

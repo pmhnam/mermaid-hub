@@ -1,2 +1,1 @@
-// eslint-disable-next-line @typescript-eslint/no-empty-function
-self.addEventListener('fetch', () => {});
+// Nothing is handled here. Browsers that have this worker for the site keep asking for the file.

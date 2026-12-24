@@ -20,3 +20,15 @@ export const websocketProviderAddress = (
 };
 
 export type TicketLoader = () => Promise<CollaborationTicket>;
+
+/** Asks for the first ticket at once, while the diagram itself is still being loaded. */
+export const ticketsAhead = (load: TicketLoader): TicketLoader => {
+  let first: Promise<CollaborationTicket> | undefined = load();
+  // A failure is for whoever connects with it. It must not count as unhandled before that.
+  first.catch(() => undefined);
+  return () => {
+    const ticket = first ?? load();
+    first = undefined;
+    return ticket;
+  };
+};

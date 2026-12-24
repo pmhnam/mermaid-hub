@@ -2,7 +2,7 @@
   import { mode } from 'mode-watcher';
   import BrokenIcon from '~icons/material-symbols/broken-image-outline-rounded';
   import DiagramIcon from '~icons/material-symbols/account-tree-outline-rounded';
-  import { diagramThumbnail, type ThumbnailSource } from './thumbnail';
+  import type { ThumbnailSource } from './thumbnail';
 
   let {
     class: className,
@@ -33,7 +33,11 @@
   $effect(() => {
     if (!visible) return;
     let current = true;
-    diagramThumbnail(source, mode.current === 'dark' ? 'dark' : 'light')
+    const drawn = source;
+    const appearance = mode.current === 'dark' ? 'dark' : 'light';
+    // Mermaid comes with it, and the page around the picture is of use before that.
+    import('./thumbnail')
+      .then(({ diagramThumbnail }) => diagramThumbnail(drawn, appearance))
       .then((url) => {
         if (!current) return;
         picture = url;
