@@ -32,25 +32,24 @@
 
   $effect(() => {
     if (!visible) return;
-    let current = true;
+    const leaving = new AbortController();
+    const { signal } = leaving;
     const drawn = source;
     const appearance = mode.current === 'dark' ? 'dark' : 'light';
     // Mermaid comes with it, and the page around the picture is of use before that.
     import('./thumbnail')
-      .then(({ diagramThumbnail }) => diagramThumbnail(drawn, appearance))
+      .then(({ diagramThumbnail }) => diagramThumbnail(drawn, appearance, signal))
       .then((url) => {
-        if (!current) return;
+        if (signal.aborted) return;
         picture = url;
         failed = false;
       })
       .catch(() => {
-        if (!current) return;
+        if (signal.aborted) return;
         picture = '';
         failed = true;
       });
-    return () => {
-      current = false;
-    };
+    return () => leaving.abort();
   });
 </script>
 

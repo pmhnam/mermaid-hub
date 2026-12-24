@@ -50,8 +50,8 @@
   let collaborationStatus = $state('connecting');
   let error = $state('');
   let collaborationError = $state('');
-  let presence = $state<{ color: string; displayName: string; userId: string }[]>([]);
-  let previewCursors = $state<RemotePreviewCursor[]>([]);
+  let presence = $state.raw<{ color: string; displayName: string; userId: string }[]>([]);
+  let previewCursors = $state.raw<RemotePreviewCursor[]>([]);
   let collaborationRole = $state<'editor' | 'owner' | 'viewer'>('viewer');
   let mobilePanel = $state<'editor' | 'preview'>('editor');
   let width = $state(0);

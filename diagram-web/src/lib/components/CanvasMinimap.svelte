@@ -7,19 +7,23 @@
   let open = $state(false);
   let frame = $state.raw<CanvasViewport>();
   let nodes = $state.raw<{ id: string; bounds: Bounds }[]>([]);
+  const boundsOf = $derived(new Map(nodes.map((node) => [node.id, node.bounds])));
   let map: SVGSVGElement | undefined = $state();
+  // Nodes only move with a new drawing or layout. The camera moves many times a second.
+  const placement = $derived({ graph: model.graph, layout: model.layout });
   $effect(() => {
-    const { graph } = model;
+    const { graph } = placement;
     if (!open) return;
+    let isMeasured = false;
     return model.camera.subscribe(() => {
       frame = model.camera.snapshot();
       const viewport = model.camera.viewport();
-      nodes = viewport
-        ? graph.nodes.map((node) => ({
-            bounds: elementBounds(node.elements[0], viewport),
-            id: node.id
-          }))
-        : [];
+      if (isMeasured || !viewport) return;
+      nodes = graph.nodes.map((node) => ({
+        bounds: elementBounds(node.elements[0], viewport),
+        id: node.id
+      }));
+      isMeasured = true;
     });
   });
   const bounds = $derived(
@@ -58,8 +62,8 @@
           if (map?.hasPointerCapture(event.pointerId)) navigate(event);
         }}>
         {#each model.graph.edges as edge (edge.id)}
-          {@const from = nodes.find((node) => node.id === edge.nodeIds[0])?.bounds}
-          {@const to = nodes.find((node) => node.id === edge.nodeIds[1])?.bounds}
+          {@const from = boundsOf.get(edge.nodeIds[0])}
+          {@const to = boundsOf.get(edge.nodeIds[1])}
           {#if from && to}<line
               x1={from.x + from.width / 2}
               y1={from.y + from.height / 2}

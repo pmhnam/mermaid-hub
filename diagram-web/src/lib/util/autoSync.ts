@@ -8,6 +8,13 @@ const shortestDelay = 300;
 const longestDelay = 1000;
 let renderDelay = longestDelay;
 
+/** Resolves once the page is painted, or a little later where it is not, as in a hidden tab. */
+export const nextPaint = (longestWait = 100): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, longestWait);
+    requestAnimationFrame(() => setTimeout(resolve));
+  });
+
 let settleFirstRender: () => void;
 const firstRender = new Promise<void>((resolve) => {
   settleFirstRender = resolve;
@@ -16,7 +23,7 @@ const firstRender = new Promise<void>((resolve) => {
 /** The canvas shows something: a drawing, or what is wrong with the code. */
 export const recordFirstRender = (): void => {
   // Only once it is painted. Code from the cache would otherwise run before that.
-  requestAnimationFrame(() => setTimeout(settleFirstRender));
+  void nextPaint().then(settleFirstRender);
 };
 
 /** For large code that the drawing can do without. It waits for the drawing, but not for ever. */

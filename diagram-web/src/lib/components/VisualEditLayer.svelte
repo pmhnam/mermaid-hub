@@ -14,6 +14,7 @@
   import type { CanvasModel, FlowDirection } from '$/visual/canvasModel.svelte';
   import { renameLayoutNode } from '$/visual/documentEdits';
   import { applyVisualLayout } from '$/visual/drag';
+  import { nextPaint } from '$/util/autoSync';
   import { previewUpdates } from '$/util/previewUpdates.svelte';
   import { adapterFor } from '$/visual/edit';
   import { taggedElements } from '$/visual/edit/tagged';
@@ -649,17 +650,6 @@
   // Operations
   // ---------------------------------------------------------------------------
 
-  const painted = (): Promise<void> =>
-    new Promise((resolve) => {
-      const done = (): void => {
-        clearTimeout(timer);
-        resolve();
-      };
-      // Frames stop in a tab that is not visible.
-      const timer = setTimeout(done, 60);
-      requestAnimationFrame(() => setTimeout(done, 0));
-    });
-
   /** Takes what is being deleted off the canvas at once, ahead of the new drawing. */
   const hideSelected = (): (() => void) => {
     const nodes = model.selection.filter((item) => item.kind === 'node');
@@ -680,7 +670,7 @@
   const add = async (op: EditOp, at?: Point): Promise<void> => {
     const deadline = Date.now() + 4000;
     while ((busy || (bound && bound.source !== model.code)) && Date.now() < deadline)
-      await painted();
+      await nextPaint();
     await run(op, { at });
   };
 
@@ -730,7 +720,7 @@
       busy = true;
       const restore = options.removes ? hideSelected() : undefined;
       // Let the press be seen before the drawing takes over the page.
-      await painted();
+      await nextPaint();
       // Someone else may have changed the code in the meantime.
       const current = model.code === source;
       if (!current) model.message = 'The code has just changed. Try again.';

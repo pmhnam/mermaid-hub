@@ -4,9 +4,11 @@ import type * as Y from 'yjs';
 import { CollaborativeDocumentController } from './CollaborativeDocumentController';
 
 class FakeAwareness {
+  others: Record<string, unknown>[] = [];
   private state: Record<string, unknown> = {};
+  private listeners = new Set<() => void>();
   getStates() {
-    return new Map([[1, this.state]]);
+    return new Map([this.state, ...this.others].map((state, index) => [index + 1, state]));
   }
   getLocalState() {
     return this.state;
@@ -17,11 +19,15 @@ class FakeAwareness {
   setLocalStateField(key: string, value: unknown) {
     this.state[key] = value;
   }
-  on() {
-    return undefined;
+  on(_event: string, listener: () => void) {
+    this.listeners.add(listener);
   }
-  off() {
-    return undefined;
+  off(_event: string, listener: () => void) {
+    this.listeners.delete(listener);
+  }
+  change(others: Record<string, unknown>[]) {
+    this.others = others;
+    for (const listener of this.listeners) listener();
   }
 }
 
@@ -71,6 +77,40 @@ describe('CollaborativeDocumentController', () => {
     expect(controller.getVisualLayout()?.arrangement).toBeUndefined();
     controller.destroy();
   });
+  it('sends only the parts of the layout that changed', () => {
+    const controller = new CollaborativeDocumentController({
+      apiBaseUrl: '',
+      browserOrigin: 'https://app.example.test',
+      diagramId: 'diagram-1',
+      getTicket: vi.fn(),
+      user: { displayName: 'Ada', id: 'user-1' }
+    });
+    const layout = {
+      edgeRoutes: { '["A","B",0]': [{ x: 120, y: 100 }] },
+      engine: 'elk' as const,
+      mode: 'manual' as const,
+      offsets: { A: { x: 10, y: 20 } }
+    };
+    controller.setVisualLayout(layout);
+    const changed: string[][] = [];
+    controller.layout.observe((event) => changed.push([...event.keysChanged]));
+    let updates = 0;
+    controller.doc.on('update', () => updates++);
+
+    const moved = { ...layout, offsets: { A: { x: 30, y: 20 } } };
+    controller.setVisualLayout(moved);
+    expect(changed).toEqual([['offsets']]);
+    expect(controller.getVisualLayout()).toEqual(moved);
+
+    controller.setVisualLayout(structuredClone(moved));
+    controller.setDocumentAndVisualLayout('', '', structuredClone(moved));
+    expect(updates).toBe(1);
+
+    controller.setVisualLayout({ engine: 'elk', mode: 'manual', offsets: moved.offsets });
+    expect(changed).toEqual([['offsets'], ['edgeRoutes']]);
+    expect(controller.getVisualLayout()?.edgeRoutes).toBeUndefined();
+    controller.destroy();
+  });
   it('updates code, config, and visual layout in one transaction', () => {
     const controller = new CollaborativeDocumentController({
       apiBaseUrl: 'https://api.example.test',
@@ -110,6 +150,45 @@ describe('CollaborativeDocumentController', () => {
       undefined
     );
     expect(codeChangeCount).toBe(1);
+  });
+
+  it('keeps the list of people while only their cursors move', async () => {
+    const provider = new FakeProvider();
+    const controller = new CollaborativeDocumentController({
+      apiBaseUrl: '',
+      browserOrigin: 'https://app.example.test',
+      diagramId: 'diagram-1',
+      getTicket: async () => ({
+        expiresAt: '2026-09-08T00:00:00Z',
+        role: 'editor',
+        ticket: 'ticket-1',
+        websocketPath: '/ws/collaboration'
+      }),
+      providerFactory: () => provider as unknown as WebsocketProvider,
+      user: { displayName: 'Ada', id: 'user-1' }
+    });
+    await controller.start();
+    const grace = { displayName: 'Grace', userId: 'user-2' };
+    const cursorAt = (x: number) => ({ previewCursor: { revision: 'r', x, y: 0 }, user: grace });
+    provider.awareness.change([cursorAt(1)]);
+    const { presence, previewCursors } = controller;
+    expect(presence.map(({ displayName }) => displayName)).toContain('Grace');
+    const changed = vi.fn();
+    controller.subscribe(changed);
+
+    provider.awareness.change([cursorAt(2)]);
+    expect(controller.presence).toBe(presence);
+    expect(controller.previewCursors).not.toBe(previewCursors);
+    expect(controller.previewCursors).toEqual([expect.objectContaining({ x: 2 })]);
+    expect(changed).toHaveBeenCalledOnce();
+
+    // The own cursor, or a repeated state: nothing to show.
+    provider.awareness.change([cursorAt(2)]);
+    expect(changed).toHaveBeenCalledOnce();
+
+    provider.awareness.change([]);
+    expect(controller.presence.map(({ displayName }) => displayName)).not.toContain('Grace');
+    controller.destroy();
   });
 
   it('gets a fresh single-use ticket before recreating a provider', async () => {

@@ -4,6 +4,7 @@ import { resolve } from '$app/paths';
 import { debounce, get as lodashGet, isEqual } from 'lodash-es';
 import type { MermaidConfig } from 'mermaid';
 import { untrack } from 'svelte';
+import { nextPaint } from './autoSync';
 import { env } from './env';
 import {
   extractErrorLineText,
@@ -118,6 +119,8 @@ const processState = async (state: State) => {
 let updateHash: ReturnType<typeof debounce> | undefined;
 let processRevision = 0;
 let publishedRevision = 0;
+let latest = initialState;
+let isProcessing = false;
 
 // What a drawing is made from. Where the camera stands is not part of it.
 const drawnFrom = ['code', 'mermaid', 'panZoom', 'rough', 'visualLayout'] as const;
@@ -127,21 +130,37 @@ export const isNewDrawingPending = (): boolean =>
   publishedRevision !== processRevision &&
   untrack(() => drawnFrom.some((key) => !isEqual(input[key], validatedCurrent[key])));
 
+// Checking a large diagram takes longer than typing a character. So what was typed is shown
+// first, and of the changes made until then only the latest is checked.
+const processLatest = async (): Promise<void> => {
+  if (isProcessing) return;
+  isProcessing = true;
+  try {
+    while (publishedRevision !== processRevision) {
+      const isOpening = publishedRevision === 0;
+      if (!isOpening) await nextPaint();
+      const revision = processRevision;
+      const processed = await processState(latest);
+      if (revision !== processRevision) continue;
+      publishedRevision = revision;
+      validatedCurrent = processed;
+      updateHash?.(processed.serialized);
+    }
+  } finally {
+    isProcessing = false;
+  }
+};
+
 // Persist the current input state and asynchronously re-validate it,
 // publishing the result to `validatedState` (and the URL hash, once
 // initURLSubscription has run). Only called from update(), which suppresses
 // dependency tracking.
 const persistAndProcess = (): void => {
   persistViewport.cancel();
-  const snapshot = $state.snapshot(input) as State;
-  writeJSON(CODE_STORE_KEY, snapshot);
-  const revision = ++processRevision;
-  void processState(snapshot).then((processed) => {
-    if (revision !== processRevision) return;
-    publishedRevision = revision;
-    validatedCurrent = processed;
-    updateHash?.(processed.serialized);
-  });
+  latest = $state.snapshot(input) as State;
+  writeJSON(CODE_STORE_KEY, latest);
+  processRevision++;
+  void processLatest();
 };
 
 // The camera moves many times a second. Where it is counts at once, and is stored once it rests.

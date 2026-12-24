@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { isEqual, throttle } from 'lodash-es';
+  import { untrack } from 'svelte';
   import type { CollaborativeDocumentController } from './CollaborativeDocumentController';
   import type { RemotePreviewCursor } from './presence';
 
@@ -20,8 +22,7 @@
     cursors: RemotePreviewCursor[];
     revision: string;
   } = $props();
-  let rendered = $state<RenderedCursor[]>([]);
-  let pendingFrame: number | null = null;
+  let rendered = $state.raw<RenderedCursor[]>([]);
 
   const diagramElements = (): {
     svg: SVGSVGElement;
@@ -35,18 +36,15 @@
     };
   };
 
-  const renderPositions = (
+  const positionsOf = (
     visibleCursors: RemotePreviewCursor[],
     visibleRevision: string
-  ): void => {
+  ): RenderedCursor[] => {
     const elements = diagramElements();
     const matrix = elements?.viewport.getScreenCTM();
     const bounds = container?.getBoundingClientRect();
-    if (!elements || !matrix || !bounds) {
-      rendered = [];
-      return;
-    }
-    rendered = visibleCursors
+    if (!elements || !matrix || !bounds) return [];
+    return visibleCursors
       .filter((cursor) => cursor.revision === visibleRevision)
       .map((cursor) => {
         const point = elements.svg.createSVGPoint();
@@ -69,32 +67,27 @@
       );
   };
 
-  const publish = (event: PointerEvent): void => {
-    if (pendingFrame !== null) return;
-    const { clientX, clientY } = event;
-    pendingFrame = requestAnimationFrame(() => {
-      pendingFrame = null;
-      const elements = diagramElements();
-      const matrix = elements?.viewport.getScreenCTM();
-      if (!matrix || !elements) return;
-      const point = elements.svg.createSVGPoint();
-      point.x = clientX;
-      point.y = clientY;
-      try {
-        const diagramPoint = point.matrixTransform(matrix.inverse());
-        controller.setPreviewCursor({ revision, x: diagramPoint.x, y: diagramPoint.y });
-      } catch {
-        controller.setPreviewCursor(null);
-      }
-    });
-  };
+  // Every step is sent to everyone, and this many a second are enough to follow a cursor.
+  const publish = throttle(({ clientX, clientY }: PointerEvent): void => {
+    const elements = diagramElements();
+    const matrix = elements?.viewport.getScreenCTM();
+    if (!matrix || !elements) return;
+    const point = elements.svg.createSVGPoint();
+    point.x = clientX;
+    point.y = clientY;
+    try {
+      const diagramPoint = point.matrixTransform(matrix.inverse());
+      controller.setPreviewCursor({ revision, x: diagramPoint.x, y: diagramPoint.y });
+    } catch {
+      controller.setPreviewCursor(null);
+    }
+  }, 1000 / 20);
 
   $effect(() => {
     if (!container) return;
     container.addEventListener('pointermove', publish);
     const clear = () => {
-      if (pendingFrame !== null) cancelAnimationFrame(pendingFrame);
-      pendingFrame = null;
+      publish.cancel();
       controller.setPreviewCursor(null);
     };
     container.addEventListener('pointerleave', clear);
@@ -108,8 +101,6 @@
       container.removeEventListener('pointerleave', clear);
       container.removeEventListener('pointercancel', clear);
       document.removeEventListener('visibilitychange', clearWhenHidden);
-      if (pendingFrame !== null) cancelAnimationFrame(pendingFrame);
-      pendingFrame = null;
       clear();
     };
   });
@@ -118,8 +109,16 @@
     const visibleCursors = cursors;
     const visibleRevision = revision;
     let frame: number;
+    // In every frame, because the canvas moves under the cursors. Mostly nothing did.
     const update = () => {
-      renderPositions(visibleCursors, visibleRevision);
+      const next = positionsOf(visibleCursors, visibleRevision);
+      if (
+        !isEqual(
+          next,
+          untrack(() => rendered)
+        )
+      )
+        rendered = next;
       if (visibleCursors.length > 0) frame = requestAnimationFrame(update);
     };
     update();

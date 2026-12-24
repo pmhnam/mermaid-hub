@@ -77,8 +77,8 @@
   let collaborationStatus = $state('connecting');
   let role = $state<ResourceRole>('viewer');
   let controller = $state<CollaborativeDocumentController | null>(null);
-  let presence = $state<{ color: string; displayName: string; userId: string }[]>([]);
-  let previewCursors = $state<RemotePreviewCursor[]>([]);
+  let presence = $state.raw<{ color: string; displayName: string; userId: string }[]>([]);
+  let previewCursors = $state.raw<RemotePreviewCursor[]>([]);
   let mobilePanel = $state<'editor' | 'preview'>('editor');
   let viewportWidth = $state(0);
   let isMobile = $derived(viewportWidth < 768);

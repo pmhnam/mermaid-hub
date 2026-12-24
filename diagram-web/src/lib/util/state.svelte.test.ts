@@ -1,4 +1,5 @@
 import type { State } from '$lib/types';
+import mermaid from 'mermaid';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -127,6 +128,51 @@ describe('isNewDrawingPending', () => {
     expect(isNewDrawingPending()).toBe(false);
     updateCodeStore({ visualLayout: { ...visualLayout, offsets: { a: { x: 3, y: 2 } } } });
     expect(isNewDrawingPending()).toBe(true);
+  });
+});
+
+describe('checking what was changed', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('starts once a change is painted, and checks quick typing only once', async () => {
+    await vi.waitFor(() => expect(isNewDrawingPending()).toBe(false));
+    vi.useFakeTimers({ now: 0 });
+    try {
+      const check = vi
+        .spyOn(mermaid, 'parse')
+        .mockResolvedValue({ config: {}, diagramType: 'flowchart-v2' });
+      for (const typed of ['f', 'fi', 'fiv', 'five']) {
+        updateCode(`graph TD\n ${typed}`);
+        await vi.advanceTimersByTimeAsync(1);
+      }
+      expect(check).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(20);
+      expect(check.mock.calls.map(([code]) => code)).toEqual(['graph TD\n five']);
+      expect(validatedState.current.code).toBe('graph TD\n five');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves out changes that were followed by another one in the meantime', async () => {
+    await vi.waitFor(() => expect(isNewDrawingPending()).toBe(false));
+    // A check only comes to an end when the drawing in front of it does.
+    const waiting: (() => void)[] = [];
+    const check = vi.spyOn(mermaid, 'parse').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          waiting.push(() => resolve({ config: {}, diagramType: 'flowchart-v2' }));
+        })
+    );
+    updateCode('graph TD\n one');
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    for (const typed of ['two', 'three', 'four']) updateCode(`graph TD\n ${typed}`);
+    waiting[0]();
+    await vi.waitFor(() => expect(waiting).toHaveLength(2));
+    waiting[1]();
+
+    await vi.waitFor(() => expect(validatedState.current.code).toBe('graph TD\n four'));
+    expect(check.mock.calls.map(([code]) => code)).toEqual(['graph TD\n one', 'graph TD\n four']);
   });
 });
 

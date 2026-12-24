@@ -75,6 +75,28 @@ test('keeps the place in the code while the canvas changes it', async ({ page })
   await expect(editor).not.toContainText('erDiagram');
 });
 
+test('does not measure the tables for the minimap when only the camera moves', async ({ page }) => {
+  await page.getByRole('button', { name: /Minimap/ }).click();
+  const minimap = page.getByTestId('canvas-minimap').locator('svg[role="img"]');
+  await expect(minimap.locator('rect[rx]')).toHaveCount(names.length);
+  await page.evaluate(() => {
+    const measured = { count: 0 };
+    Object.assign(window, { measured });
+    const { getBBox } = SVGGraphicsElement.prototype;
+    SVGGraphicsElement.prototype.getBBox = function (...options) {
+      if (this.matches('[data-visual-node]')) measured.count++;
+      return getBBox.apply(this, options);
+    };
+  });
+  const before = await minimap.getAttribute('viewBox');
+  await tables(page).first().hover();
+  for (let step = 0; step < 5; step++) await page.mouse.wheel(0, 200);
+  await expect.poll(() => minimap.getAttribute('viewBox')).not.toBe(before);
+  expect(
+    await page.evaluate(() => (window as unknown as { measured: { count: number } }).measured.count)
+  ).toBe(0);
+});
+
 test('remembers where the canvas was left', async ({ page }) => {
   const zoom = () =>
     page

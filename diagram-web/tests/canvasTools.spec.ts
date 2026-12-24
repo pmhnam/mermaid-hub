@@ -36,6 +36,32 @@ test('finds fields, focuses neighbors, fits and navigates the minimap', async ({
   await expect(viewport).not.toHaveAttribute('transform', before ?? '');
 });
 
+test('keeps the minimap up to date with tables that move', async ({ page }) => {
+  await page.goto(url);
+  const product = page.locator('#container [data-visual-node="PRODUCT"]');
+  await expect(product).toBeVisible();
+  await page.getByRole('button', { name: /Minimap/ }).click();
+  const boxes = page.getByTestId('canvas-minimap').locator('svg rect[rx]');
+  const places = () =>
+    boxes.evaluateAll((all) => all.map((box) => [box.getAttribute('x'), box.getAttribute('y')]));
+  await expect(boxes).toHaveCount(4);
+  const before = await places();
+
+  const box = await product.boundingBox();
+  if (!box) throw new Error('No table');
+  await page.mouse.move(box.x + box.width / 2, box.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + 50, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(places).not.toEqual(before);
+  await page.getByRole('button', { exact: true, name: 'Undo layout' }).click();
+  await expect.poll(places).toEqual(before);
+
+  await product.locator('.name').click();
+  await page.keyboard.press('Delete');
+  await expect(boxes).toHaveCount(3);
+});
+
 test('multi-selects, aligns, undoes group movement and edits validated properties', async ({
   page
 }) => {

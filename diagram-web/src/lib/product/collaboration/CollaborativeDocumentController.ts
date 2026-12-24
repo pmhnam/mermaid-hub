@@ -8,11 +8,14 @@ import {
   type RemotePreviewCursor
 } from './presence';
 import { reconnectDelay, websocketProviderAddress } from './lifecycle';
+import { isEqual } from 'lodash-es';
 import { WebsocketProvider } from 'y-websocket';
 import * as Y from 'yjs';
 import { parseVisualLayout, type VisualLayout } from '$/visual/layout';
 
 export type CollaborationStatus = 'connecting' | 'disconnected' | 'error' | 'synced';
+
+const layoutKeys = ['arrangement', 'edgeRoutes', 'engine', 'mode', 'offsets'] as const;
 
 type Provider = WebsocketProvider;
 type ProviderFactory = (
@@ -85,19 +88,7 @@ export class CollaborativeDocumentController {
   }
 
   setVisualLayout(layout: VisualLayout | undefined): void {
-    this.doc.transact(() => {
-      if (!layout) {
-        this.layout.clear();
-        return;
-      }
-      this.layout.set('engine', layout.engine);
-      this.layout.set('mode', layout.mode);
-      this.layout.set('offsets', layout.offsets);
-      if (layout.arrangement) this.layout.set('arrangement', layout.arrangement);
-      else this.layout.delete('arrangement');
-      if (layout.edgeRoutes) this.layout.set('edgeRoutes', layout.edgeRoutes);
-      else this.layout.delete('edgeRoutes');
-    });
+    this.doc.transact(() => this.writeLayout(layout));
   }
 
   setDocumentAndVisualLayout(code: string, config: string, layout: VisualLayout | undefined): void {
@@ -123,17 +114,7 @@ export class CollaborativeDocumentController {
         this.config.delete(0, this.config.length);
         this.config.insert(0, config);
       }
-      if (!layout) {
-        this.layout.clear();
-        return;
-      }
-      this.layout.set('engine', layout.engine);
-      this.layout.set('mode', layout.mode);
-      this.layout.set('offsets', layout.offsets);
-      if (layout.arrangement) this.layout.set('arrangement', layout.arrangement);
-      else this.layout.delete('arrangement');
-      if (layout.edgeRoutes) this.layout.set('edgeRoutes', layout.edgeRoutes);
-      else this.layout.delete('edgeRoutes');
+      this.writeLayout(layout);
     });
   }
 
@@ -149,6 +130,19 @@ export class CollaborativeDocumentController {
     this.disposeProvider();
     this.doc.destroy();
     this.listeners.clear();
+  }
+
+  /** Whatever is set here goes to everyone in full, so what is still the same is left alone. */
+  private writeLayout(layout: VisualLayout | undefined): void {
+    if (!layout) {
+      this.layout.clear();
+      return;
+    }
+    for (const key of layoutKeys) {
+      const value = layout[key];
+      if (value === undefined) this.layout.delete(key);
+      else if (!isEqual(value, this.layout.get(key))) this.layout.set(key, value);
+    }
   }
 
   private async connect(): Promise<void> {
@@ -205,8 +199,15 @@ export class CollaborativeDocumentController {
 
   private readonly handleAwarenessChange = (): void => {
     if (!this.provider) return;
-    this.presence = readPresence(this.provider.awareness, this.doc.clientID);
-    this.previewCursors = readPreviewCursors(this.provider.awareness, this.doc.clientID);
+    const presence = readPresence(this.provider.awareness, this.doc.clientID);
+    const previewCursors = readPreviewCursors(this.provider.awareness, this.doc.clientID);
+    // Every move of a cursor ends up here, the own one too. A list that is still the same
+    // stays the same object, so that nothing is drawn again for it.
+    const hasSamePeople = isEqual(presence, this.presence);
+    const hasSameCursors = isEqual(previewCursors, this.previewCursors);
+    if (hasSamePeople && hasSameCursors) return;
+    if (!hasSamePeople) this.presence = presence;
+    if (!hasSameCursors) this.previewCursors = previewCursors;
     this.emit();
   };
 
