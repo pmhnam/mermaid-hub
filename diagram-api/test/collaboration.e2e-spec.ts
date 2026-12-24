@@ -4,9 +4,11 @@ import { Test, TestingModule } from '@nestjs/testing';
 import cookieParser from 'cookie-parser';
 import type { AddressInfo } from 'node:net';
 import request from 'supertest';
+import { DataSource } from 'typeorm';
 import WebSocket from 'ws';
 import { WebsocketProvider } from 'y-websocket';
 import * as Y from 'yjs';
+import { Diagram } from '../src/diagrams/entities/diagram.entity.js';
 
 interface Session {
   accessToken: string;
@@ -203,10 +205,10 @@ databaseDescribe('PostgreSQL WebSocket collaboration (e2e)', () => {
       return (
         response.status === 200 &&
         response.body.currentContent === collaborativeState.content &&
-        response.body.currentConfig === collaborativeState.config &&
-        response.body.yjsState !== null
+        response.body.currentConfig === collaborativeState.config
       );
     }, 'collaboration state persistence through REST');
+    expect(await storedYjsState(diagram.id)).toBeInstanceOf(Buffer);
 
     const activeVersion = await api(editor)
       .post(`/api/diagrams/${diagram.id}/versions`)
@@ -260,10 +262,21 @@ databaseDescribe('PostgreSQL WebSocket collaboration (e2e)', () => {
       'manual',
       'manual',
     ]);
-    expect(history[1]).toMatchObject({
-      content: collaborativeState.content,
-      config: collaborativeState.config,
-    });
+    for (const version of history) {
+      expect(version).not.toHaveProperty('content');
+      expect(version).not.toHaveProperty('config');
+      expect(version).not.toHaveProperty('visualLayout');
+    }
+    await api(owner)
+      .get(`/api/diagrams/${diagram.id}/versions/${history[1].id}`)
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toMatchObject({
+          ...history[1],
+          content: collaborativeState.content,
+          config: collaborativeState.config,
+        });
+      });
 
     const revokedClose = terminalClose(editorConnection.provider);
     await api(owner)
@@ -295,6 +308,77 @@ databaseDescribe('PostgreSQL WebSocket collaboration (e2e)', () => {
         expect(response.body.currentConfig).toBe(initial.config);
       });
   }, 30_000);
+
+  it('keeps the Yjs state inside the server and saves only what changed', async () => {
+    const suffix = `${Date.now()}-${crypto.randomUUID()}`;
+    const owner = await register(
+      `reader-${suffix}@example.test`,
+      'correct-horse-battery-staple',
+    );
+    const [workspace] = await api(owner)
+      .get('/api/workspaces')
+      .expect(200)
+      .then((response) => response.body);
+    const created = await api(owner)
+      .post(`/api/workspaces/${workspace.id}/diagrams`)
+      .send({ title: 'Read often', currentContent: 'graph TD\n  A --> B' })
+      .expect(201)
+      .then((response) => response.body);
+
+    const visit = async (change?: (doc: Y.Doc) => void) => {
+      const { ticket: value } = await ticket(owner, created.id);
+      const { doc, provider } = connect(created.id, value);
+      await waitFor(() => provider.synced, 'initial sync');
+      const seen = doc.getText('code').toString();
+      change?.(doc);
+      if (change) await new Promise((resolve) => setTimeout(resolve, 100));
+      const closed = new Promise((resolve) =>
+        provider.ws?.addEventListener('close', resolve),
+      );
+      provider.disconnect();
+      await closed;
+      return seen;
+    };
+    const read = () =>
+      api(owner)
+        .get(`/api/diagrams/${created.id}`)
+        .expect(200)
+        .then((response) => response.body);
+
+    // The first visit stores the Yjs state that was made from the text.
+    await visit();
+    await waitFor(
+      async () => (await storedYjsState(created.id)) !== null,
+      'the first Yjs state',
+    );
+    const stored = await read();
+    expect(stored).not.toHaveProperty('yjsState');
+    const tree = await api(owner)
+      .get(`/api/workspaces/${workspace.id}/tree`)
+      .expect(200)
+      .then((response) => response.body);
+    expect(tree.diagrams).toHaveLength(1);
+    expect(tree.diagrams[0]).not.toHaveProperty('yjsState');
+
+    await expect(visit()).resolves.toBe('graph TD\n  A --> B');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect((await read()).updatedAt).toBe(stored.updatedAt);
+
+    await visit((doc) => doc.getText('code').insert(0, '%% changed\n'));
+    await waitFor(
+      async () => (await read()).currentContent.startsWith('%% changed'),
+      'the edit to be saved',
+    );
+    expect((await read()).updatedAt).not.toBe(stored.updatedAt);
+  }, 30_000);
+
+  async function storedYjsState(id: string): Promise<Buffer | null> {
+    const row = await app
+      .get(DataSource)
+      .getRepository(Diagram)
+      .findOneOrFail({ where: { id }, select: { id: true, yjsState: true } });
+    return row.yjsState;
+  }
 
   function api(session: Session) {
     return request

@@ -7,6 +7,7 @@ import { VisualLayout1790035200000 } from './migrations/1790035200000-VisualLayo
 import { GoogleSignIn1790121600000 } from './migrations/1790121600000-GoogleSignIn.js';
 import { DiagramComments1790208000000 } from './migrations/1790208000000-DiagramComments.js';
 import { AccessTokens1790294400000 } from './migrations/1790294400000-AccessTokens.js';
+import { LookupIndexes1790380800000 } from './migrations/1790380800000-LookupIndexes.js';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { AccessTokens1790294400000 } from './migrations/1790294400000-AccessToke
           GoogleSignIn1790121600000,
           DiagramComments1790208000000,
           AccessTokens1790294400000,
+          LookupIndexes1790380800000,
         ],
         migrationsRun: config.get('DB_MIGRATIONS_RUN', 'false') === 'true',
         ssl:

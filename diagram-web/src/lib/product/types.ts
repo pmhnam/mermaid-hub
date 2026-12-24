@@ -144,6 +144,9 @@ export interface DiagramVersion {
   versionNumber: number;
 }
 
+/** A version as it is listed. What it contains comes with the version itself. */
+export type DiagramVersionSummary = Omit<DiagramVersion, 'config' | 'content' | 'visualLayout'>;
+
 export interface AddMemberInput {
   email: string;
   role: Exclude<ResourceRole, 'owner'>;

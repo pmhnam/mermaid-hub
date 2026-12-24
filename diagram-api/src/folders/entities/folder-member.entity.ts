@@ -2,6 +2,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
@@ -13,6 +14,7 @@ import { Folder } from './folder.entity.js';
 
 @Entity('folder_members')
 @Unique('uq_folder_members_folder_user', ['folderId', 'userId'])
+@Index('idx_folder_members_user', ['userId'])
 export class FolderMember {
   @PrimaryGeneratedColumn('uuid')
   id: string;

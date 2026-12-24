@@ -2,6 +2,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
@@ -13,6 +14,7 @@ import { Diagram } from './diagram.entity.js';
 
 @Entity('diagram_members')
 @Unique('uq_diagram_members_diagram_user', ['diagramId', 'userId'])
+@Index('idx_diagram_members_user', ['userId'])
 export class DiagramMember {
   @PrimaryGeneratedColumn('uuid')
   id: string;

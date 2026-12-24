@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
+import { isDeepStrictEqual } from 'node:util';
 import {
   Awareness,
   applyAwarenessUpdate,
@@ -54,6 +55,8 @@ interface Room {
   saveTimer?: NodeJS.Timeout;
   checkpointTimer?: NodeJS.Timeout;
   evictionTimer?: NodeJS.Timeout;
+  /** The document holds something that its row in the database does not. */
+  unsaved: boolean;
   checkpointDirty: boolean;
   checkpointActor: CollaborationActor;
 }
@@ -88,6 +91,22 @@ export function readDocumentState(doc: Y.Doc): DiagramDocumentState {
         ? (doc.getMap('visualLayout').toJSON() as DiagramVisualLayout)
         : null,
   };
+}
+
+function isStored(
+  doc: Y.Doc,
+  diagram: Pick<Diagram, 'currentContent' | 'currentConfig' | 'visualLayout'>,
+): boolean {
+  return (
+    // What was just seeded from the row is missing from the stored Yjs state.
+    // Seeding it a second time would double the text of clients that reconnect.
+    Y.getState(doc.store, doc.clientID) === 0 &&
+    isDeepStrictEqual(readDocumentState(doc), {
+      content: diagram.currentContent,
+      config: diagram.currentConfig,
+      visualLayout: diagram.visualLayout ?? null,
+    })
+  );
 }
 
 export function replaceDocumentState(
@@ -329,6 +348,8 @@ export class YdocManagerService
     const room = this.rooms.get(diagramId);
     if (!room) return;
     replaceDocumentState(room.doc, state);
+    // The caller has already changed the row, so save even an identical document.
+    room.unsaved = true;
     await this.flush(room);
   }
 
@@ -450,7 +471,17 @@ export class YdocManagerService
   }
 
   private async loadRoom(diagramId: string): Promise<Room> {
-    const diagram = await this.diagrams.findOneBy({ id: diagramId });
+    const diagram = await this.diagrams.findOne({
+      where: { id: diagramId },
+      select: {
+        id: true,
+        ownerId: true,
+        currentContent: true,
+        currentConfig: true,
+        visualLayout: true,
+        yjsState: true,
+      },
+    });
     if (!diagram) throw new NotFoundException('Diagram not found');
     const doc = createDocumentFromDiagram(diagram);
     const room: Room = {
@@ -458,6 +489,7 @@ export class YdocManagerService
       doc,
       awareness: new Awareness(doc),
       clients: new Map(),
+      unsaved: !isStored(doc, diagram),
       checkpointDirty: false,
       checkpointActor: { type: 'registered', userId: diagram.ownerId },
     };
@@ -467,6 +499,7 @@ export class YdocManagerService
       encoding.writeVarUint(encoder, MESSAGE_SYNC);
       syncProtocol.writeUpdate(encoder, update);
       this.broadcast(room, encoding.toUint8Array(encoder));
+      room.unsaved = true;
       this.scheduleSave(room);
       if (origin !== SERVER_ORIGIN && room.clients.size > 0) {
         room.checkpointDirty = true;
@@ -503,6 +536,8 @@ export class YdocManagerService
       },
     );
     this.rooms.set(diagramId, room);
+    // Not only once everyone has left: the server may restart before that.
+    if (room.unsaved) this.scheduleSave(room);
     return room;
   }
 
@@ -525,13 +560,21 @@ export class YdocManagerService
   private async flush(room: Room): Promise<void> {
     if (room.saveTimer) clearTimeout(room.saveTimer);
     room.saveTimer = undefined;
+    if (!room.unsaved) return;
     const state = readDocumentState(room.doc);
-    await this.diagrams.update(room.diagramId, {
-      currentContent: state.content,
-      currentConfig: state.config,
-      visualLayout: state.visualLayout,
-      yjsState: Buffer.from(Y.encodeStateAsUpdate(room.doc)),
-    });
+    // Cleared before the write, so that an edit made during it is saved next.
+    room.unsaved = false;
+    try {
+      await this.diagrams.update(room.diagramId, {
+        currentContent: state.content,
+        currentConfig: state.config,
+        visualLayout: state.visualLayout,
+        yjsState: Buffer.from(Y.encodeStateAsUpdate(room.doc)),
+      });
+    } catch (error) {
+      room.unsaved = true;
+      throw error;
+    }
   }
 
   private scheduleCheckpoint(room: Room): void {

@@ -1,5 +1,10 @@
-import { argon2id, hash, verify } from 'argon2';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { verify } from 'argon2';
+import {
+  createHash,
+  randomBytes,
+  randomUUID,
+  timingSafeEqual,
+} from 'node:crypto';
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -21,13 +26,21 @@ export function parseRefreshSessionId(token?: string): string | null {
     : null;
 }
 
-export function hashRefreshToken(token: string): Promise<string> {
-  return hash(token, { type: argon2id });
+// Tokens carry 384 random bits, so there is nothing to guess and a fast hash is
+// enough. Passwords are different: those stay with argon2.
+export function hashRefreshToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
 }
 
-export function verifyRefreshToken(
+export async function verifyRefreshToken(
   hashValue: string,
   token: string,
 ): Promise<boolean> {
-  return verify(hashValue, token);
+  // Sessions from before the change to SHA-256, until they are used or expire.
+  if (hashValue.startsWith('$argon2')) return verify(hashValue, token);
+  const stored = Buffer.from(hashValue);
+  const presented = Buffer.from(hashRefreshToken(token));
+  return (
+    stored.length === presented.length && timingSafeEqual(stored, presented)
+  );
 }

@@ -10,6 +10,7 @@ import type {
   Diagram,
   DiagramComment,
   DiagramVersion,
+  DiagramVersionSummary,
   Folder,
   LoginInput,
   PublicDiagram,
@@ -224,7 +225,7 @@ export class ApiClient {
     });
   }
 
-  getVersions(diagramId: string): Promise<DiagramVersion[]> {
+  getVersions(diagramId: string): Promise<DiagramVersionSummary[]> {
     return this.request(`/api/diagrams/${diagramId}/versions`);
   }
 

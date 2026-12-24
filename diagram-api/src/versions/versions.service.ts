@@ -40,6 +40,17 @@ export class VersionsService {
     return this.versions.find({
       where: { diagramId },
       order: { versionNumber: 'DESC' },
+      // Without content, config and layout: findOne reads those for one version.
+      select: {
+        id: true,
+        diagramId: true,
+        versionNumber: true,
+        type: true,
+        message: true,
+        createdById: true,
+        createdViaPublicLinkId: true,
+        createdAt: true,
+      },
     });
   }
 

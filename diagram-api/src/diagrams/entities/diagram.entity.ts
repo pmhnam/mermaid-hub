@@ -18,6 +18,7 @@ import type { DiagramVersion } from '../../versions/entities/version.entity.js';
 
 @Entity('diagrams')
 @Index('idx_diagrams_workspace_folder', ['workspaceId', 'folderId'])
+@Index('idx_diagrams_folder', ['folderId'])
 @Check('chk_diagrams_version_seq_nonnegative', 'version_seq >= 0')
 export class Diagram {
   @PrimaryGeneratedColumn('uuid')
@@ -56,7 +57,8 @@ export class Diagram {
   @Column({ name: 'visual_layout', type: 'jsonb', nullable: true })
   visualLayout: DiagramVisualLayout | null;
 
-  @Column({ name: 'yjs_state', type: 'bytea', nullable: true })
+  /** Only collaboration reads this, and it can be many times the text's size. */
+  @Column({ name: 'yjs_state', type: 'bytea', nullable: true, select: false })
   yjsState: Buffer | null;
 
   @Column({ name: 'version_seq', type: 'integer', default: 0 })

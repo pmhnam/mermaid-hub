@@ -123,7 +123,7 @@ describe('YdocManagerService lifecycle', () => {
       yjsState: null,
     });
     const repository = {
-      findOneBy: vi.fn().mockResolvedValue(diagram),
+      findOne: vi.fn().mockResolvedValue(diagram),
       update: vi.fn().mockResolvedValue({ affected: 1 }),
     };
     const config = {
@@ -141,7 +141,7 @@ describe('YdocManagerService lifecycle', () => {
       manager.connect('diagram-1', first, 'user-1', ResourceRole.Editor),
       manager.connect('diagram-1', second, 'user-2', ResourceRole.Viewer),
     ]);
-    expect(repository.findOneBy).toHaveBeenCalledTimes(1);
+    expect(repository.findOne).toHaveBeenCalledTimes(1);
     expect(manager.isRoomActive('diagram-1')).toBe(true);
 
     await manager.disconnect('diagram-1', first);
@@ -161,10 +161,10 @@ describe('YdocManagerService lifecycle', () => {
 
   it('disconnects a user from every affected active room', async () => {
     const repository = {
-      findOneBy: vi.fn(({ id }: { id: string }) =>
+      findOne: vi.fn(({ where }: { where: { id: string } }) =>
         Promise.resolve(
           Object.assign(new Diagram(), {
-            id,
+            id: where.id,
             currentContent: '',
             currentConfig: '',
             yjsState: null,
@@ -213,7 +213,7 @@ describe('YdocManagerService lifecycle', () => {
       yjsState: null,
     });
     const repository = {
-      findOneBy: vi.fn().mockResolvedValue(diagram),
+      findOne: vi.fn().mockResolvedValue(diagram),
       update: vi.fn().mockResolvedValue({ affected: 1 }),
     };
     const versionSaves: unknown[] = [];
@@ -283,5 +283,145 @@ describe('YdocManagerService lifecycle', () => {
     await manager.onApplicationShutdown();
     source.destroy();
     vi.useRealTimers();
+  });
+});
+
+describe('saving a room', () => {
+  const layout = { engine: 'elk', mode: 'manual', offsets: {} };
+
+  function storedState(content: string, visualLayout?: typeof layout): Buffer {
+    const doc = new Y.Doc();
+    doc.getText('code').insert(0, content);
+    for (const [key, value] of Object.entries(visualLayout ?? {})) {
+      doc.getMap('visualLayout').set(key, value);
+    }
+    return Buffer.from(Y.encodeStateAsUpdate(doc));
+  }
+
+  async function open(row: Partial<Diagram>) {
+    const diagram = Object.assign(new Diagram(), {
+      id: 'diagram-1',
+      ownerId: 'owner-1',
+      currentContent: 'graph TD',
+      currentConfig: '',
+      visualLayout: null,
+      yjsState: storedState('graph TD'),
+      ...row,
+    });
+    const repository = {
+      findOne: vi.fn().mockResolvedValue(diagram),
+      update: vi.fn().mockResolvedValue({ affected: 1 }),
+    };
+    const manager = new YdocManagerService(
+      repository as never,
+      {} as never,
+      {
+        get: vi.fn((_key: string, fallback: number) => fallback),
+      } as unknown as ConfigService,
+    );
+    const socket = client();
+    await manager.connect(diagram.id, socket, 'editor-1', ResourceRole.Editor);
+    return {
+      close: () => manager.disconnect(diagram.id, socket),
+      edit: (text: string) => {
+        const source = new Y.Doc();
+        source.getText('code').insert(0, text);
+        const encoder = encoding.createEncoder();
+        encoding.writeVarUint(encoder, 0);
+        syncProtocol.writeUpdate(encoder, Y.encodeStateAsUpdate(source));
+        return manager.handleMessage(
+          diagram.id,
+          socket,
+          Buffer.from(encoding.toUint8Array(encoder)),
+        );
+      },
+      manager,
+      update: repository.update,
+    };
+  }
+
+  it('writes nothing when the diagram was only looked at', async () => {
+    const room = await open({});
+    await room.close();
+    expect(room.update).not.toHaveBeenCalled();
+    await room.manager.onApplicationShutdown();
+    expect(room.update).not.toHaveBeenCalled();
+  });
+
+  it('writes an edit once', async () => {
+    const room = await open({});
+    await room.edit('%% note\n');
+    await room.close();
+    expect(room.update).toHaveBeenCalledOnce();
+    expect(room.update.mock.calls[0][1].currentContent).toContain('%% note');
+    await room.manager.onApplicationShutdown();
+    expect(room.update).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['the text was seeded from the row', { yjsState: null }],
+    ['the layout was seeded from the row', { visualLayout: layout }],
+    ['the row holds other text', { currentContent: 'graph LR' }],
+    [
+      'the row holds another layout',
+      {
+        visualLayout: layout,
+        yjsState: storedState('graph TD', { ...layout, engine: 'dagre' }),
+      },
+    ],
+  ])('writes on close when %s', async (_reason, row) => {
+    const room = await open(row);
+    await room.close();
+    expect(room.update).toHaveBeenCalledOnce();
+    await room.manager.onApplicationShutdown();
+  });
+
+  it('stores a seeded document while it is still open', async () => {
+    vi.useFakeTimers();
+    const room = await open({ yjsState: null });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(room.update).toHaveBeenCalledOnce();
+
+    // A server that starts again from that row does not repeat the text.
+    const tab = createDocumentFromDiagram(room.update.mock.calls[0][1]);
+    const restarted = createDocumentFromDiagram(room.update.mock.calls[0][1]);
+    Y.applyUpdate(restarted, Y.encodeStateAsUpdate(tab));
+    expect(readDocumentState(restarted).content).toBe('graph TD');
+
+    await room.close();
+    expect(room.update).toHaveBeenCalledOnce();
+    await room.manager.onApplicationShutdown();
+    vi.useRealTimers();
+  });
+
+  it('keeps the same layout stored in another key order as saved', async () => {
+    const room = await open({
+      visualLayout: { offsets: {}, mode: 'manual', engine: 'elk' },
+      yjsState: storedState('graph TD', layout),
+    });
+    await room.close();
+    expect(room.update).not.toHaveBeenCalled();
+    await room.manager.onApplicationShutdown();
+  });
+
+  it('tries again after a failed write', async () => {
+    const room = await open({});
+    room.update.mockRejectedValueOnce(new Error('database is away'));
+    await room.edit('%% note\n');
+    await expect(room.close()).rejects.toThrow('database is away');
+    await room.manager.onApplicationShutdown();
+    expect(room.update).toHaveBeenCalledTimes(2);
+    expect(room.update.mock.calls[1][1].currentContent).toContain('%% note');
+  });
+
+  it('writes a restored state even when the text did not change', async () => {
+    const room = await open({ currentContent: '', yjsState: storedState('') });
+    await room.manager.replaceActiveState('diagram-1', {
+      content: '',
+      config: '',
+      visualLayout: null,
+    });
+    expect(room.update).toHaveBeenCalledOnce();
+    await room.manager.onApplicationShutdown();
   });
 });

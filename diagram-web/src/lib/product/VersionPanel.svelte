@@ -4,7 +4,7 @@
   import EmbedView from '$/components/EmbedView.svelte';
   import { PanZoomState } from '$/util/panZoom';
   import { createVersionDiff } from './version-diff';
-  import type { DiagramVersion } from './types';
+  import type { DiagramVersion, DiagramVersionSummary } from './types';
   import { mode } from 'mode-watcher';
   import CloseIcon from '~icons/material-symbols/close-rounded';
   let {
@@ -22,7 +22,7 @@
     onRestore
   }: {
     open: boolean;
-    versions: DiagramVersion[];
+    versions: DiagramVersionSummary[];
     selected: DiagramVersion | null;
     loading: boolean;
     message: string;
@@ -30,7 +30,7 @@
     canSave: boolean;
     canRestore: boolean;
     diff: ReturnType<typeof createVersionDiff> | null;
-    onSelect: (version: DiagramVersion) => void;
+    onSelect: (version: DiagramVersionSummary) => void;
     onSave: () => void;
     onRestore: () => void;
   } = $props();

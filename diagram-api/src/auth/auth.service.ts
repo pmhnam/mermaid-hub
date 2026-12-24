@@ -223,7 +223,7 @@ export class AuthService {
     const generated = generateRefreshToken();
     session.id = generated.sessionId;
     const token = generated.token;
-    session.refreshTokenHash = await hashRefreshToken(token);
+    session.refreshTokenHash = hashRefreshToken(token);
     return { session, token };
   }
 

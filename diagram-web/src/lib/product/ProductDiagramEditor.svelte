@@ -19,7 +19,12 @@
   import VersionPanel from '$lib/product/VersionPanel.svelte';
   import CommentsPanel from '$lib/product/CommentsPanel.svelte';
   import { useWorkspace } from '$lib/product/workspace.svelte';
-  import type { Diagram, DiagramVersion, ResourceRole } from '$lib/product/types';
+  import type {
+    Diagram,
+    DiagramVersion,
+    DiagramVersionSummary,
+    ResourceRole
+  } from '$lib/product/types';
   import type { SourceRange, SourceSelectionRequest } from '$lib/types';
   import { createVersionDiff } from '$lib/product/version-diff';
   import { editorPanelOpen } from '$lib/util/editorPanel.svelte';
@@ -96,7 +101,7 @@
   });
   let previewElement = $state<HTMLElement | null>(null);
   let exportSvgElement = $state<SVGSVGElement | null>(null);
-  let versions = $state<DiagramVersion[]>([]);
+  let versions = $state<DiagramVersionSummary[]>([]);
   let selectedVersion = $state<DiagramVersion | null>(null);
   let versionsLoading = $state(false);
   let versionMessage = $state('');
@@ -129,7 +134,7 @@
     }
   };
 
-  const selectVersion = async (version: DiagramVersion): Promise<void> => {
+  const selectVersion = async (version: DiagramVersionSummary): Promise<void> => {
     try {
       selectedVersion = await auth.api.getVersion(diagramId, version.id);
     } catch (caught) {

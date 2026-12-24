@@ -1,3 +1,4 @@
+import { argon2id, hash } from 'argon2';
 import {
   generateRefreshToken,
   hashRefreshToken,
@@ -8,7 +9,7 @@ import {
 describe('refresh session tokens', () => {
   it('creates opaque tokens that expose only the session lookup id', async () => {
     const generated = generateRefreshToken();
-    const storedHash = await hashRefreshToken(generated.token);
+    const storedHash = hashRefreshToken(generated.token);
 
     expect(parseRefreshSessionId(generated.token)).toBe(generated.sessionId);
     expect(storedHash).not.toContain(generated.token);
@@ -19,6 +20,24 @@ describe('refresh session tokens', () => {
       verifyRefreshToken(storedHash, `${generated.token}changed`),
     ).resolves.toBe(false);
   });
+
+  it('still accepts sessions stored with the earlier argon2 hash', async () => {
+    const { token } = generateRefreshToken();
+    const storedHash = await hash(token, { type: argon2id });
+
+    await expect(verifyRefreshToken(storedHash, token)).resolves.toBe(true);
+    await expect(
+      verifyRefreshToken(storedHash, generateRefreshToken().token),
+    ).resolves.toBe(false);
+  });
+
+  it.each(['', 'not-a-hash', 'ab'])(
+    'rejects any token for the stored hash %j',
+    async (storedHash) => {
+      const { token } = generateRefreshToken();
+      await expect(verifyRefreshToken(storedHash, token)).resolves.toBe(false);
+    },
+  );
 
   it.each([
     undefined,
