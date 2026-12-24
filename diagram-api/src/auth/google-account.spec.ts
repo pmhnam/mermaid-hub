@@ -13,7 +13,11 @@ const identity = {
 };
 const metadata = { ipAddress: null, userAgent: null };
 
-const setup = (existing: unknown = null, emailOwner: unknown = null) => {
+const setup = (
+  existing: unknown = null,
+  emailOwner: unknown = null,
+  affected = 1,
+) => {
   const query = {
     where: vi.fn().mockReturnThis(),
     getOne: vi.fn().mockResolvedValue(emailOwner),
@@ -23,6 +27,7 @@ const setup = (existing: unknown = null, emailOwner: unknown = null) => {
     findOneBy: vi.fn().mockResolvedValue(existing),
     getRepository: vi.fn(() => ({ createQueryBuilder: () => query })),
     create: vi.fn((_entity, value) => value),
+    update: vi.fn().mockResolvedValue({ affected }),
     save: vi.fn(async (entity, value) => ({
       ...value,
       id: entity === User ? 'user-1' : 'workspace-1',
@@ -96,10 +101,27 @@ describe('Google account provisioning', () => {
     expect(manager.save).not.toHaveBeenCalled();
   });
 
-  it('does not silently link a password account by matching email', async () => {
-    const { service, manager, tokens } = setup(null, { id: 'password-user' });
+  it('signs in to the existing account with the same email and remembers Google', async () => {
+    const owner = {
+      id: 'password-user',
+      email: identity.email,
+      displayName: 'Ada',
+    };
+    const { service, manager, tokens } = setup(null, owner);
+    await service.loginWithGoogle(identity, metadata);
+    expect(manager.update).toHaveBeenCalledWith(
+      User,
+      expect.objectContaining({ id: 'password-user' }),
+      { googleSubject: identity.subject },
+    );
+    expect(manager.save).not.toHaveBeenCalled();
+    expect(tokens).toHaveBeenCalledWith(owner, metadata);
+  });
+
+  it('keeps out another Google account that now has the same email', async () => {
+    const { service, manager, tokens } = setup(null, { id: 'google-user' }, 0);
     await expect(service.loginWithGoogle(identity, metadata)).rejects.toThrow(
-      'password',
+      'Another Google account',
     );
     expect(manager.save).not.toHaveBeenCalled();
     expect(tokens).not.toHaveBeenCalled();

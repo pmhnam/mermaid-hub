@@ -9,7 +9,6 @@
   import { isFavorite, provideWorkspace } from '$lib/product/workspace.svelte';
   import { auth } from '$lib/product/auth.svelte';
   import { ApiError } from '$lib/product/api';
-  import AccountDialog from '$lib/product/AccountDialog.svelte';
   import McpAccessDialog from '$lib/product/McpAccessDialog.svelte';
   import {
     folderDescendantIds,
@@ -46,7 +45,6 @@
   /** The editor has the whole window, and a menu of its own. */
   const editing = $derived(Boolean(page.params.diagramId));
   let sqlImportOpen = $state(false);
-  let accountOpen = $state(false);
   let mcpOpen = $state(false);
   const importSchema = async (code: string, title: string) => {
     const diagram = await auth.api.createDiagram(params.workspaceId, {
@@ -460,21 +458,13 @@
         sidebarCollapsed ? 'flex-col justify-center px-3' : 'px-4'
       ]}>
       {#if !sidebarCollapsed}
-        <button
-          type="button"
-          class="-m-1 flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left hover:bg-muted"
-          aria-label={`Account settings: ${auth.current.user?.displayName ?? ''}`}
-          title="Account settings"
-          onclick={() => (accountOpen = true)}>
-          <span
-            class="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--canvas-bar-active)] text-xs font-semibold uppercase"
-            aria-hidden="true">{auth.current.user?.displayName.trim()[0] ?? ''}</span>
-          <span class="min-w-0 flex-1">
-            <span class="block truncate text-sm">{auth.current.user?.displayName ?? ''}</span>
-            <span class="block truncate text-xs text-muted-foreground"
-              >{auth.current.user?.email ?? ''}</span>
-          </span>
-        </button>
+        <span
+          class="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--canvas-bar-active)] text-xs font-semibold uppercase"
+          aria-hidden="true">{auth.current.user?.displayName.trim()[0] ?? ''}</span>
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-sm">{auth.current.user?.displayName ?? ''}</p>
+          <p class="truncate text-xs text-muted-foreground">{auth.current.user?.email ?? ''}</p>
+        </div>
       {/if}
       <AppearanceToggle iconOnly />
       <Button
@@ -585,5 +575,4 @@
     </Dialog.Content>
   </Dialog.Root>
 {/if}
-<AccountDialog bind:open={accountOpen} />
 <McpAccessDialog bind:open={mcpOpen} />

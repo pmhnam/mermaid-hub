@@ -19,18 +19,7 @@ interface GoogleAttempt {
   state: string;
   nonce: string;
   verifier: string;
-  /** The signed-in user who asked to connect Google. Absent for a sign-in. */
-  linkUserId?: string;
 }
-
-type GoogleFailure = 'failed' | 'cancelled';
-export type GoogleResult =
-  | 'success'
-  | 'account_exists'
-  | GoogleFailure
-  | 'linked'
-  | 'link_taken'
-  | `link_${GoogleFailure}`;
 
 export const GOOGLE_ATTEMPT_COOKIE = 'google_login_attempt';
 export const GOOGLE_COOKIE_PATH = '/api/auth/google';
@@ -51,7 +40,9 @@ export class GoogleAuthService {
     ].every((name) => Boolean(this.config.get<string>(name)));
   }
 
-  resultUrl(result: GoogleResult): string {
+  resultUrl(
+    result: 'success' | 'failed' | 'cancelled' | 'account_exists',
+  ): string {
     const url = new URL(
       `${this.config.getOrThrow<string>('APP_URL').replace(/\/$/, '')}/login`,
     );
@@ -69,14 +60,13 @@ export class GoogleAuthService {
     });
   }
 
-  async begin(linkUserId?: string): Promise<{ url: string; cookie: string }> {
+  async begin(): Promise<{ url: string; cookie: string }> {
     const client = this.client();
     const attempt: GoogleAttempt = {
       purpose: 'google-login',
       state: randomBytes(32).toString('base64url'),
       nonce: randomBytes(32).toString('base64url'),
       verifier: randomBytes(32).toString('base64url'),
-      ...(linkUserId && { linkUserId }),
     };
     const cookie = await this.jwt.signAsync(attempt, {
       expiresIn: '10m',
@@ -93,19 +83,6 @@ export class GoogleAuthService {
       prompt: 'select_account',
     });
     return { url, cookie };
-  }
-
-  /** The user a returning attempt connects Google to, or undefined for a sign-in. */
-  async linkTarget(cookie: unknown): Promise<string | undefined> {
-    if (typeof cookie !== 'string') return undefined;
-    try {
-      const attempt = await this.jwt.verifyAsync<GoogleAttempt>(cookie, {
-        audience: 'google-login',
-      });
-      return attempt.linkUserId;
-    } catch {
-      return undefined;
-    }
   }
 
   async complete(

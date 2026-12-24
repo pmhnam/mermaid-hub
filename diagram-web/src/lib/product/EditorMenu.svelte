@@ -4,7 +4,6 @@
   import { base } from '$app/paths';
   import { env } from '$/util/env';
   import { auth } from '$lib/product/auth.svelte';
-  import AccountDialog from '$lib/product/AccountDialog.svelte';
   import McpAccessDialog from '$lib/product/McpAccessDialog.svelte';
   import { useWorkspace } from '$lib/product/workspace.svelte';
   import { DropdownMenu } from 'bits-ui';
@@ -29,7 +28,6 @@
   } = $props();
 
   const workspace = useWorkspace();
-  let accountOpen = $state(false);
   let mcpOpen = $state(false);
   const user = $derived(auth.current.user);
   const dark = $derived(mode.current === 'dark');
@@ -97,12 +95,9 @@
           <span class="block truncate text-xs text-[var(--canvas-teal)]">{user?.email ?? ''}</span>
         </span>
       </div>
-      <DropdownMenu.Item class="canvas-menu-item" onSelect={() => (accountOpen = true)}
-        >Account settings</DropdownMenu.Item>
       <DropdownMenu.Item class="canvas-menu-item" onSelect={signOut}>Sign out</DropdownMenu.Item>
     </DropdownMenu.Content>
   </DropdownMenu.Portal>
 </DropdownMenu.Root>
 
-<AccountDialog bind:open={accountOpen} />
 <McpAccessDialog bind:open={mcpOpen} />

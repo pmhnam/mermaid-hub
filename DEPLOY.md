@@ -122,12 +122,13 @@ present. No Google secret is sent to the frontend. The redirect flow uses state,
 PKCE and a nonce, verifies the Google ID token, then issues the usual application
 session cookie. Google access/refresh tokens are not stored.
 
-First sign-in creates a personal workspace. Returning users are identified by
-Google's stable subject ID. Existing password accounts are not automatically linked
-by matching email, which would silently grant access to an existing account. Those
-users sign in with their password and choose **Connect Google** in **Account settings**;
-both ways of signing in then work. One Google account belongs to one account only.
-If consent is cancelled or validation fails, the login page displays a retryable error.
+First sign-in opens the existing account with the same email, as Google has verified
+that address, or creates a new account with a personal workspace. The password keeps
+working. From then on users are identified by Google's stable subject ID, so a different
+Google account that later gets the same email is refused. Registration does not verify
+email addresses: whoever registered an address first with a password keeps access to that
+account. If consent is cancelled or validation fails, the login page displays a retryable
+error.
 
 To disable Google sign-in, leave all four variables empty. Email/password login
 continues to work. Reverting the migration requires handling any Google-only accounts

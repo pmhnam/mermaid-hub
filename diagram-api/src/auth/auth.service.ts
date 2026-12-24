@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   ConflictException,
   Injectable,
   UnauthorizedException,
@@ -8,7 +7,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { hash, verify, argon2id } from 'argon2';
-import { DataSource, IsNull, Not, QueryFailedError, Repository } from 'typeorm';
+import { DataSource, IsNull, QueryFailedError, Repository } from 'typeorm';
 import { User } from '../users/entities/user.entity.js';
 import {
   WorkspaceMember,
@@ -116,10 +115,20 @@ export class AuthService {
         .createQueryBuilder('user')
         .where('lower(user.email) = lower(:email)', { email: identity.email })
         .getOne();
-      if (emailOwner)
-        throw new ConflictException(
-          'Sign in with your password for this email address.',
+      if (emailOwner) {
+        // Google has verified the email. A different Google account already on
+        // this user means the address changed hands, so that one stays out.
+        const { affected } = await manager.update(
+          User,
+          { id: emailOwner.id, googleSubject: IsNull() },
+          { googleSubject: identity.subject },
         );
+        if (!affected)
+          throw new ConflictException(
+            'Another Google account is used for this email address.',
+          );
+        return emailOwner;
+      }
       const created = await manager.save(
         User,
         manager.create(User, {
@@ -148,36 +157,6 @@ export class AuthService {
       return created;
     });
     return this.issueTokens(this.toPublicUser(user), metadata);
-  }
-
-  async hasGoogle(userId: string): Promise<boolean> {
-    return this.users.existsBy({ id: userId, googleSubject: Not(IsNull()) });
-  }
-
-  /** Lets a signed-in user also sign in with Google. The emails may differ. */
-  async linkGoogle(userId: string, identity: GoogleIdentity): Promise<void> {
-    await this.dataSource.transaction(async (manager) => {
-      // The same lock as a first sign-in, which could otherwise claim the identity.
-      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-        `google:${identity.subject}`,
-      ]);
-      const owner = await manager.findOne(User, {
-        where: { googleSubject: identity.subject },
-        withDeleted: true,
-      });
-      if (owner?.id === userId) return;
-      if (owner)
-        throw new ConflictException(
-          'This Google account belongs to another account.',
-        );
-      const { affected } = await manager.update(
-        User,
-        { id: userId, googleSubject: IsNull(), deletedAt: IsNull() },
-        { googleSubject: identity.subject },
-      );
-      if (!affected)
-        throw new BadRequestException('Google cannot be connected.');
-    });
   }
 
   async refresh(token: string | undefined, metadata: SessionMetadata) {

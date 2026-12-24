@@ -12,7 +12,6 @@ import type {
   DiagramVersion,
   DiagramVersionSummary,
   Folder,
-  GoogleLink,
   LoginInput,
   PublicDiagram,
   PublicLink,
@@ -26,9 +25,6 @@ import type {
   Workspace,
   WorkspaceTree
 } from './types';
-
-/** Where to return to after Google, kept in the session storage. */
-export const googleRedirectKey = 'google-login-redirect';
 
 type SessionListener = (session: AuthResponse | null) => void;
 
@@ -79,15 +75,6 @@ export class ApiClient {
 
   googleSignInUrl(): string {
     return `${this.baseUrl}/api/auth/google`;
-  }
-
-  getGoogleLink(): Promise<GoogleLink> {
-    return this.request('/api/auth/google/link');
-  }
-
-  /** The address at Google where the signed-in user picks the account to connect. */
-  startGoogleLink(): Promise<{ url: string }> {
-    return this.request('/api/auth/google/link', { method: 'POST' });
   }
 
   async register(input: RegisterInput): Promise<AuthResponse> {

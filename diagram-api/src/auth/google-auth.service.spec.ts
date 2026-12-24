@@ -124,22 +124,6 @@ describe('Google OAuth sign-in', () => {
     },
   );
 
-  it('remembers who connects Google in the signed attempt only', async () => {
-    const service = new GoogleAuthService(config, jwt);
-    const link = await service.begin('user-1');
-    expect(await service.linkTarget(link.cookie)).toBe('user-1');
-    expect(link.url).not.toContain('user-1');
-    expect(
-      await service.linkTarget((await service.begin()).cookie),
-    ).toBeUndefined();
-    const forged = await new JwtService({ secret: 'other' }).signAsync(
-      { linkUserId: 'user-1' },
-      { audience: 'google-login' },
-    );
-    for (const cookie of [undefined, `${link.cookie}tampered`, forged])
-      expect(await service.linkTarget(cookie)).toBeUndefined();
-  });
-
   it('is disabled without configuration', async () => {
     const service = new GoogleAuthService(new ConfigService({}), jwt);
     expect(service.enabled).toBe(false);
