@@ -6,6 +6,12 @@ export interface User {
   displayName: string;
 }
 
+export interface GoogleLink {
+  /** Google sign-in is set up on this server. */
+  available: boolean;
+  linked: boolean;
+}
+
 export interface AuthResponse {
   accessToken: string;
   user: User;

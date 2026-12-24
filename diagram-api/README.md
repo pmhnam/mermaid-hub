@@ -58,6 +58,7 @@ Core routes include:
 - `/api/workspaces` and `/api/workspaces/:id/tree`
 - `/api/folders/:id` and `/api/folders/:id/members`
 - `/api/diagrams/:id`, `/api/diagrams/:id/members`, and `/api/diagrams/:id/versions`
+- `/api/auth/google/link`, which connects Google to the signed-in account
 - `/api/auth/access-tokens`, which manages the tokens used by MCP clients
 - `/api/mcp`, the MCP endpoint
 - `/api/health`, which reports database readiness separately

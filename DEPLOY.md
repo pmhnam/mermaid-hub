@@ -124,9 +124,10 @@ session cookie. Google access/refresh tokens are not stored.
 
 First sign-in creates a personal workspace. Returning users are identified by
 Google's stable subject ID. Existing password accounts are not automatically linked
-by matching email: those users must keep signing in with their password. This avoids
-silently granting access to an existing account. If consent is cancelled or validation
-fails, the login page displays a retryable error.
+by matching email, which would silently grant access to an existing account. Those
+users sign in with their password and choose **Connect Google** in **Account settings**;
+both ways of signing in then work. One Google account belongs to one account only.
+If consent is cancelled or validation fails, the login page displays a retryable error.
 
 To disable Google sign-in, leave all four variables empty. Email/password login
 continues to work. Reverting the migration requires handling any Google-only accounts

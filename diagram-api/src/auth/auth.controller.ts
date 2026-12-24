@@ -42,16 +42,29 @@ export class AuthController {
 
   @Get('google')
   async googleStart(@Res() response: Response) {
-    const attempt = await this.google.begin();
-    response.setHeader('Cache-Control', 'no-store');
-    response.cookie(GOOGLE_ATTEMPT_COOKIE, attempt.cookie, {
-      httpOnly: true,
-      secure: this.config.get('COOKIE_SECURE', 'false') === 'true',
-      sameSite: 'lax',
-      path: GOOGLE_COOKIE_PATH,
-      maxAge: 600_000,
-    });
-    response.redirect(attempt.url);
+    response.redirect(await this.beginGoogle(response));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('google/link')
+  async googleLinkStatus(@CurrentUser() user: AuthenticatedUser) {
+    return {
+      available: this.google.enabled,
+      linked: await this.authService.hasGoogle(user.id),
+    };
+  }
+
+  /** Answers with the address, as a redirect could not carry the access token. */
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(200)
+  @Post('google/link')
+  async googleLinkStart(
+    @CurrentUser() user: AuthenticatedUser,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    if (await this.authService.hasGoogle(user.id))
+      throw new ConflictException('Google is already connected.');
+    return { url: await this.beginGoogle(response, user.id) };
   }
 
   @Get('google/callback')
@@ -64,12 +77,19 @@ export class AuthController {
       throw new ServiceUnavailableException('Google sign-in is not configured');
     response.setHeader('Cache-Control', 'no-store');
     response.clearCookie(GOOGLE_ATTEMPT_COOKIE, { path: GOOGLE_COOKIE_PATH });
+    const attempt: unknown = request.cookies?.[GOOGLE_ATTEMPT_COOKIE];
+    const linkUserId = await this.google.linkTarget(attempt);
     try {
       const identity = await this.google.complete(
         query.code,
         query.state,
-        request.cookies?.[GOOGLE_ATTEMPT_COOKIE],
+        attempt,
       );
+      if (linkUserId) {
+        await this.authService.linkGoogle(linkUserId, identity);
+        response.redirect(this.google.resultUrl('linked'));
+        return;
+      }
       const result = await this.authService.loginWithGoogle(
         identity,
         this.metadata(request),
@@ -77,13 +97,19 @@ export class AuthController {
       this.setRefreshCookie(response, result.refreshToken);
       response.redirect(this.google.resultUrl('success'));
     } catch (error) {
-      const reason =
-        error instanceof ConflictException
-          ? 'account_exists'
-          : query.error === 'access_denied'
-            ? 'cancelled'
-            : 'failed';
-      response.redirect(this.google.resultUrl(reason));
+      const conflict = error instanceof ConflictException;
+      const failure = query.error === 'access_denied' ? 'cancelled' : 'failed';
+      response.redirect(
+        this.google.resultUrl(
+          linkUserId
+            ? conflict
+              ? 'link_taken'
+              : `link_${failure}`
+            : conflict
+              ? 'account_exists'
+              : failure,
+        ),
+      );
     }
   }
 
@@ -138,12 +164,30 @@ export class AuthController {
       request.cookies?.[REFRESH_COOKIE] as string | undefined,
     );
     response.clearCookie(REFRESH_COOKIE, { path: '/api/auth' });
+    // The next person on this browser must not finish connecting Google here.
+    response.clearCookie(GOOGLE_ATTEMPT_COOKIE, { path: GOOGLE_COOKIE_PATH });
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('me')
   me(@CurrentUser() user: AuthenticatedUser) {
     return user;
+  }
+
+  private async beginGoogle(
+    response: Response,
+    linkUserId?: string,
+  ): Promise<string> {
+    const attempt = await this.google.begin(linkUserId);
+    response.setHeader('Cache-Control', 'no-store');
+    response.cookie(GOOGLE_ATTEMPT_COOKIE, attempt.cookie, {
+      httpOnly: true,
+      secure: this.config.get('COOKIE_SECURE', 'false') === 'true',
+      sameSite: 'lax',
+      path: GOOGLE_COOKIE_PATH,
+      maxAge: 600_000,
+    });
+    return attempt.url;
   }
 
   private setRefreshCookie(response: Response, token: string): void {
