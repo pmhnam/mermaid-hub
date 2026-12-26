@@ -1,5 +1,12 @@
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
 services:
   postgres:
+    logging: *logging
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
@@ -8,7 +15,9 @@ services:
       POSTGRES_USER: diagram
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U diagram -d diagram"]
-      interval: 5s
+      interval: 30s
+      start_period: 30s
+      start_interval: 2s
       timeout: 5s
       retries: 10
     volumes:
@@ -17,6 +26,7 @@ services:
       - internal
 
   api:
+    logging: *logging
     build:
       context: ./diagram-api
     restart: unless-stopped
@@ -48,13 +58,16 @@ services:
           "-e",
           "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
         ]
-      interval: 10s
+      interval: 30s
+      start_period: 30s
+      start_interval: 2s
       timeout: 5s
       retries: 10
     networks:
       - internal
 
   web:
+    logging: *logging
     build:
       context: ./diagram-web
       target: mermaid
