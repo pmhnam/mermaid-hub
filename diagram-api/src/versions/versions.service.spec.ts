@@ -14,21 +14,23 @@ describe('version transaction helpers', () => {
     expect(diagram.versionSeq).toBe(9);
   });
 
-  it('applies restored text state and invalidates the persisted Yjs snapshot', () => {
+  it('applies restored text state together with its Yjs snapshot', () => {
     const diagram = Object.assign(new Diagram(), {
       currentContent: 'current',
       currentConfig: 'current config',
       yjsState: Buffer.from('stale'),
     });
 
-    applyDocumentState(diagram, {
-      content: 'restored',
-      config: 'restored config',
-    });
+    const yjsState = Buffer.from('restored state');
+    applyDocumentState(
+      diagram,
+      { content: 'restored', config: 'restored config', visualLayout: null },
+      yjsState,
+    );
 
     expect(diagram.currentContent).toBe('restored');
     expect(diagram.currentConfig).toBe('restored config');
-    expect(diagram.yjsState).toBeNull();
+    expect(diagram.yjsState).toBe(yjsState);
   });
 
   it('resets the checkpoint boundary after a successful manual version', async () => {
@@ -119,6 +121,7 @@ describe('version transaction helpers', () => {
         ),
       })),
       create: vi.fn((entity, values) => Object.assign(new entity(), values)),
+      findOneOrFail: vi.fn().mockResolvedValue({ yjsState: null }),
       save: vi.fn(async (entity, value) => {
         if (entity === DiagramVersion) value.id = `new-version-${++inserted}`;
         return value;
@@ -184,19 +187,21 @@ describe('version transaction helpers', () => {
         ),
       })),
       create: vi.fn((entity, values) => Object.assign(new entity(), values)),
+      findOneOrFail: vi.fn().mockResolvedValue({ yjsState: null }),
       save: vi.fn(async (entity, value) => {
         if (entity === DiagramVersion) value.id = crypto.randomUUID();
         return value;
       }),
     };
     const stateProvider = {
-        getAuthoritativeState: vi.fn().mockResolvedValue({
-          content: 'live state',
-          config: 'live config',
-          visualLayout: null,
+      getAuthoritativeState: vi.fn().mockResolvedValue({
+        content: 'live state',
+        config: 'live config',
+        visualLayout: null,
       }),
       runExclusive: vi.fn(async (_id, operation) => operation()),
       replaceActiveState: vi.fn().mockResolvedValue(undefined),
+      replacePersistedState: vi.fn().mockReturnValue(null),
       resetCheckpointState: vi.fn(),
     };
     const service = new VersionsService(
@@ -218,9 +223,9 @@ describe('version transaction helpers', () => {
       expect.any(Function),
     );
     expect(stateProvider.replaceActiveState).toHaveBeenCalledWith(diagram.id, {
-        content: 'restored',
-        config: 'restored config',
-        visualLayout: null,
+      content: 'restored',
+      config: 'restored config',
+      visualLayout: null,
     });
     expect(stateProvider.resetCheckpointState).toHaveBeenCalledWith(diagram.id);
     expect(manager.save.mock.calls[0][1]).toMatchObject({

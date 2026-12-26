@@ -3,7 +3,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  OnApplicationShutdown,
+  BeforeApplicationShutdown,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -40,6 +40,8 @@ import { CollaborationActor } from '../collaboration-actor.js';
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
 const SERVER_ORIGIN = Symbol('server-restore');
+// Steady typing keeps restarting the save debounce; never wait longer than this.
+const MAX_UNSAVED_MS = 10_000;
 
 interface ClientContext {
   actor: CollaborationActor;
@@ -55,8 +57,11 @@ interface Room {
   saveTimer?: NodeJS.Timeout;
   checkpointTimer?: NodeJS.Timeout;
   evictionTimer?: NodeJS.Timeout;
-  /** The document holds something that its row in the database does not. */
-  unsaved: boolean;
+  /**
+   * When the oldest change was made that the row in the database does not hold.
+   * Undefined when everything is saved.
+   */
+  unsavedSince?: number;
   checkpointDirty: boolean;
   checkpointActor: CollaborationActor;
 }
@@ -178,7 +183,7 @@ export function canApplySyncMessage(
 @Injectable()
 export class YdocManagerService
   extends VersionStateProvider
-  implements OnApplicationShutdown
+  implements BeforeApplicationShutdown
 {
   private readonly logger = new Logger(YdocManagerService.name);
   private readonly rooms = new Map<string, Room>();
@@ -202,7 +207,11 @@ export class YdocManagerService
     role: ResourceRole,
   ): Promise<void> {
     if (this.shuttingDown) throw new Error('Server is shutting down');
-    const room = await this.getOrLoadRoom(diagramId);
+    // Exclusive, so a restore cannot commit between reading and opening the room.
+    const room = await this.runExclusive(diagramId, () =>
+      this.getOrLoadRoom(diagramId),
+    );
+    if (this.shuttingDown) throw new Error('Server is shutting down');
     if (room.evictionTimer) clearTimeout(room.evictionTimer);
     room.evictionTimer = undefined;
     const actor: CollaborationActor =
@@ -289,8 +298,14 @@ export class YdocManagerService
       [...context.awarenessClientIds],
       client,
     );
-    if (room.clients.size === 0) {
-      await this.runExclusive(diagramId, () => this.flush(room));
+    // A shutdown saves every room itself.
+    if (room.clients.size === 0 && !this.shuttingDown) {
+      try {
+        await this.runExclusive(diagramId, () => this.flush(room));
+      } catch (error) {
+        // The room keeps the changes, and flush has scheduled another attempt.
+        this.logSaveFailure(room, error);
+      }
       this.scheduleEviction(room);
     }
   }
@@ -341,6 +356,22 @@ export class YdocManagerService
       : super.getAuthoritativeState(diagram);
   }
 
+  /**
+   * Continues the persisted Yjs history. Starting a new one instead would make
+   * a returning client, which still holds the old history, merge both and end
+   * up with the content twice.
+   */
+  override replacePersistedState(
+    diagram: Diagram,
+    state: DiagramDocumentState,
+  ): Buffer {
+    const doc = createDocumentFromDiagram(diagram);
+    replaceDocumentState(doc, state);
+    const update = Buffer.from(Y.encodeStateAsUpdate(doc));
+    doc.destroy();
+    return update;
+  }
+
   override async replaceActiveState(
     diagramId: string,
     state: DiagramDocumentState,
@@ -349,7 +380,7 @@ export class YdocManagerService
     if (!room) return;
     replaceDocumentState(room.doc, state);
     // The caller has already changed the row, so save even an identical document.
-    room.unsaved = true;
+    room.unsavedSince ??= Date.now();
     await this.flush(room);
   }
 
@@ -450,10 +481,24 @@ export class YdocManagerService
     }
   }
 
-  async onApplicationShutdown(): Promise<void> {
+  /** Runs before Nest closes the sockets and the database connection. */
+  async beforeApplicationShutdown(): Promise<void> {
     this.shuttingDown = true;
-    await Promise.all([...this.rooms.values()].map((room) => this.flush(room)));
-    for (const room of this.rooms.values()) this.destroyRoom(room);
+    const rooms = [...this.rooms.values()];
+    await Promise.all(
+      rooms.map(async (room) => {
+        // Clients keep what they send from here on and sync it when they return.
+        for (const client of room.clients.keys()) {
+          client.close(1012, 'Server is restarting');
+        }
+        try {
+          await this.runExclusive(room.diagramId, () => this.flush(room));
+        } catch (error) {
+          this.logSaveFailure(room, error);
+        }
+      }),
+    );
+    for (const room of rooms) this.destroyRoom(room);
     this.rooms.clear();
   }
 
@@ -484,12 +529,20 @@ export class YdocManagerService
     });
     if (!diagram) throw new NotFoundException('Diagram not found');
     const doc = createDocumentFromDiagram(diagram);
+    if (!diagram.yjsState?.length) {
+      // Clients keep this history across reconnects, so a room opened after a
+      // restart has to continue it. Raw SQL leaves updated_at alone.
+      await this.dataSource.query(
+        'UPDATE diagrams SET yjs_state = $2 WHERE id = $1',
+        [diagramId, Buffer.from(Y.encodeStateAsUpdate(doc))],
+      );
+    }
     const room: Room = {
       diagramId,
       doc,
       awareness: new Awareness(doc),
       clients: new Map(),
-      unsaved: !isStored(doc, diagram),
+      unsavedSince: isStored(doc, diagram) ? undefined : Date.now(),
       checkpointDirty: false,
       checkpointActor: { type: 'registered', userId: diagram.ownerId },
     };
@@ -499,7 +552,7 @@ export class YdocManagerService
       encoding.writeVarUint(encoder, MESSAGE_SYNC);
       syncProtocol.writeUpdate(encoder, update);
       this.broadcast(room, encoding.toUint8Array(encoder));
-      room.unsaved = true;
+      room.unsavedSince ??= Date.now();
       this.scheduleSave(room);
       if (origin !== SERVER_ORIGIN && room.clients.size > 0) {
         room.checkpointDirty = true;
@@ -537,33 +590,45 @@ export class YdocManagerService
     );
     this.rooms.set(diagramId, room);
     // Not only once everyone has left: the server may restart before that.
-    if (room.unsaved) this.scheduleSave(room);
+    if (room.unsavedSince !== undefined) this.scheduleSave(room);
     return room;
   }
 
   private scheduleSave(room: Room): void {
+    const deadline = (room.unsavedSince ?? Date.now()) + MAX_UNSAVED_MS;
+    this.startSaveTimer(
+      room,
+      Math.max(0, Math.min(this.saveDebounce(), deadline - Date.now())),
+    );
+  }
+
+  private startSaveTimer(room: Room, delay: number): void {
     if (room.saveTimer) clearTimeout(room.saveTimer);
-    room.saveTimer = setTimeout(
-      () => {
-        void this.runExclusive(room.diagramId, () => this.flush(room)).catch(
-          (error: unknown) =>
-            this.logger.error(
-              `Failed to persist collaboration room ${room.diagramId}`,
-              error instanceof Error ? error.stack : undefined,
-            ),
-        );
-      },
-      this.config.get<number>('COLLABORATION_SAVE_DEBOUNCE_MS', 3000),
+    room.saveTimer = setTimeout(() => {
+      void this.runExclusive(room.diagramId, () => this.flush(room)).catch(
+        (error: unknown) => this.logSaveFailure(room, error),
+      );
+    }, delay);
+  }
+
+  private saveDebounce(): number {
+    return this.config.get<number>('COLLABORATION_SAVE_DEBOUNCE_MS', 3000);
+  }
+
+  private logSaveFailure(room: Room, error: unknown): void {
+    this.logger.error(
+      `Failed to persist collaboration room ${room.diagramId}`,
+      error instanceof Error ? error.stack : undefined,
     );
   }
 
   private async flush(room: Room): Promise<void> {
     if (room.saveTimer) clearTimeout(room.saveTimer);
     room.saveTimer = undefined;
-    if (!room.unsaved) return;
+    if (room.unsavedSince === undefined) return;
     const state = readDocumentState(room.doc);
     // Cleared before the write, so that an edit made during it is saved next.
-    room.unsaved = false;
+    room.unsavedSince = undefined;
     try {
       await this.diagrams.update(room.diagramId, {
         currentContent: state.content,
@@ -572,7 +637,8 @@ export class YdocManagerService
         yjsState: Buffer.from(Y.encodeStateAsUpdate(room.doc)),
       });
     } catch (error) {
-      room.unsaved = true;
+      room.unsavedSince = Date.now();
+      if (!this.shuttingDown) this.startSaveTimer(room, this.saveDebounce());
       throw error;
     }
   }
@@ -627,6 +693,11 @@ export class YdocManagerService
       () => {
         if (room.clients.size > 0 || this.rooms.get(room.diagramId) !== room)
           return;
+        if (room.unsavedSince !== undefined) {
+          // This is the only copy of the changes until a save succeeds.
+          this.scheduleEviction(room);
+          return;
+        }
         this.destroyRoom(room);
         this.rooms.delete(room.diagramId);
       },

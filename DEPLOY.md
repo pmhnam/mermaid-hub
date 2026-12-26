@@ -54,6 +54,10 @@ public hostname/service route should target:
 http://mermaid-workspace-web:8080
 ```
 
+The API limits sign-in attempts per visitor address and trusts two proxies for it:
+the tunnel and nginx. If another proxy sits in between, or there is no tunnel, set
+`TRUST_PROXY_HOPS` in `.env` to the real number.
+
 Do not use `localhost:8088` from inside the Cloudflare container. The nginx
 container proxies `/api/*` and WebSocket traffic under `/ws/*` to the private
 API service, so the public hostname remains same-origin for the frontend.

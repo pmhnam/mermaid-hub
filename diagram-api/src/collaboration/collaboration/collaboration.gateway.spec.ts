@@ -47,12 +47,10 @@ describe('CollaborationGateway', () => {
       ready = resolve;
     });
     const tickets = {
-      consume: vi
-        .fn()
-        .mockReturnValue({
-          actor: { type: 'registered', userId: 'user-1' },
-          role: ResourceRole.Editor,
-        }),
+      consume: vi.fn().mockReturnValue({
+        actor: { type: 'registered', userId: 'user-1' },
+        role: ResourceRole.Editor,
+      }),
     };
     const documents = {
       connect: vi.fn(() => initialized),
@@ -105,5 +103,32 @@ describe('CollaborationGateway', () => {
       'Missing collaboration credentials',
     );
     expect(socket.resume).toHaveBeenCalledOnce();
+  });
+
+  it('survives a failure while the last person leaves', async () => {
+    const socket = {
+      pause: vi.fn(),
+      resume: vi.fn(),
+      close: vi.fn(),
+      on: vi.fn(),
+    };
+    const documents = {
+      connect: vi.fn(),
+      disconnect: vi.fn().mockRejectedValue(new Error('database is down')),
+    };
+    const gateway = new CollaborationGateway(
+      {
+        consume: vi.fn().mockReturnValue({ role: ResourceRole.Editor }),
+      } as never,
+      documents as never,
+    );
+    await gateway.handleConnection(
+      socket as unknown as WebSocket,
+      { url: '/ws/collaboration?diagramId=d&ticket=t' } as IncomingMessage,
+    );
+    await expect(
+      gateway.handleDisconnect(socket as unknown as WebSocket),
+    ).resolves.toBeUndefined();
+    expect(documents.disconnect).toHaveBeenCalledOnce();
   });
 });

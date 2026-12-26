@@ -30,6 +30,13 @@ class EnvironmentVariables {
   PORT = 3000;
 
   @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(10)
+  TRUST_PROXY_HOPS = 0;
+
+  @IsOptional()
   @IsString()
   JWT_ACCESS_TTL = '15m';
 

@@ -18,11 +18,12 @@ import {
 export function applyDocumentState(
   diagram: Diagram,
   state: DiagramDocumentState,
+  yjsState: Buffer | null,
 ): void {
   diagram.currentContent = state.content;
   diagram.currentConfig = state.config;
   diagram.visualLayout = state.visualLayout;
-  diagram.yjsState = null;
+  diagram.yjsState = yjsState;
 }
 
 @Injectable()
@@ -117,7 +118,17 @@ export class VersionsService {
           config: target.config,
           visualLayout: target.visualLayout ?? null,
         };
-        applyDocumentState(diagram, restoredState);
+        // The column is left out of every read that does not ask for it.
+        const { yjsState } = await manager.findOneOrFail(Diagram, {
+          where: { id: diagramId },
+          select: { id: true, yjsState: true },
+        });
+        diagram.yjsState = yjsState;
+        applyDocumentState(
+          diagram,
+          restoredState,
+          this.stateProvider.replacePersistedState(diagram, restoredState),
+        );
         const restored = await insertDiagramVersion(
           manager,
           diagram,

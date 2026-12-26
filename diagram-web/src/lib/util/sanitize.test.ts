@@ -1,6 +1,11 @@
 import type { MermaidConfig } from 'mermaid';
 import { describe, expect, it } from 'vitest';
-import { findUnsafeConfigPaths, silentlySanitizeConfig, stripConfigPaths } from './sanitize';
+import {
+  findUnsafeConfigPaths,
+  safeConfigText,
+  silentlySanitizeConfig,
+  stripConfigPaths
+} from './sanitize';
 
 describe('findUnsafeConfigPaths', () => {
   it('should flag secure keys that differ from the mermaid default', () => {
@@ -9,6 +14,14 @@ describe('findUnsafeConfigPaths', () => {
 
   it('should not flag secure keys equal to the mermaid default', () => {
     expect(findUnsafeConfigPaths({ securityLevel: 'strict' })).toEqual([]);
+  });
+
+  it('should flag options that loosen the sanitizer itself', () => {
+    const config: MermaidConfig = {
+      dompurifyConfig: { ADD_ATTR: ['onerror'] },
+      flowchart: { htmlLabels: false }
+    };
+    expect(findUnsafeConfigPaths(config)).toEqual([['dompurifyConfig']]);
   });
 
   it('should flag prototype pollution keys', () => {
@@ -58,5 +71,23 @@ describe('silentlySanitizeConfig', () => {
 
   it('should return an empty config for undefined', () => {
     expect(silentlySanitizeConfig(undefined)).toEqual({});
+  });
+
+  it('should return an empty config for JSON that is not an object', () => {
+    expect(silentlySanitizeConfig('null')).toEqual({});
+  });
+});
+
+describe('safeConfigText', () => {
+  it('should leave harmless and invalid text exactly as written', () => {
+    for (const text of ['{"theme":  "dark"}', '{ "theme": ', '', 'null'])
+      expect(safeConfigText(text)).toBe(text);
+  });
+
+  it('should drop only the unsafe settings', () => {
+    const text = safeConfigText(
+      '{"securityLevel":"loose","theme":"dark","dompurifyConfig":{"ADD_ATTR":["onerror"]}}'
+    );
+    expect(JSON.parse(text)).toEqual({ theme: 'dark' });
   });
 });

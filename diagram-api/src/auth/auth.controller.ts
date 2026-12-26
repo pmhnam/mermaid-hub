@@ -12,6 +12,8 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { SkipThrottle, Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { isIP } from 'node:net';
 import type { Request, Response } from 'express';
 import { CurrentUser } from './decorators/current-user.decorator.js';
 import { REFRESH_COOKIE } from './auth.constants.js';
@@ -87,6 +89,9 @@ export class AuthController {
     }
   }
 
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ network: { limit: 30 } })
+  @SkipThrottle({ account: true })
   @Post('register')
   async register(
     @Body() dto: RegisterDto,
@@ -98,7 +103,7 @@ export class AuthController {
     return { accessToken: result.accessToken, user: result.user };
   }
 
-  @UseGuards(LocalAuthGuard)
+  @UseGuards(ThrottlerGuard, LocalAuthGuard)
   @HttpCode(200)
   @Post('login')
   async login(
@@ -159,7 +164,8 @@ export class AuthController {
 
   private metadata(request: Request): SessionMetadata {
     return {
-      ipAddress: request.ip || null,
+      // A forwarded address is only text, and the column accepts nothing else.
+      ipAddress: request.ip && isIP(request.ip) ? request.ip : null,
       userAgent: request.get('user-agent')?.slice(0, 512) ?? null,
     };
   }

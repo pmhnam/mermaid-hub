@@ -2,7 +2,10 @@ import { render } from '$/util/mermaid';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { diagramThumbnail } from './thumbnail';
 
-vi.mock('$/util/mermaid', () => ({ render: vi.fn() }));
+vi.mock('$/util/mermaid', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$/util/mermaid')>()),
+  render: vi.fn()
+}));
 
 const drawn = (): string[] => vi.mocked(render).mock.calls.map(([, code]) => code);
 // Failing is enough here: what counts is which diagrams get their turn.

@@ -29,6 +29,7 @@
   import { createVersionDiff } from '$lib/product/version-diff';
   import { editorPanelOpen } from '$lib/util/editorPanel.svelte';
   import { PanZoomState } from '$lib/util/panZoom';
+  import { safeConfigText } from '$lib/util/sanitize';
   import { nodeText } from '$lib/visual/canvasGraph';
   import {
     updateMermaidDocumentLayout,
@@ -249,7 +250,7 @@
         if (loaded) {
           updateCodeStore({
             code: currentContent,
-            mermaid: currentConfig,
+            mermaid: safeConfigText(currentConfig),
             visualLayout: currentVisualLayout
           });
         }
@@ -269,7 +270,7 @@
             ...defaultState,
             code: currentContent,
             editorMode: 'code',
-            mermaid: currentConfig,
+            mermaid: safeConfigText(currentConfig),
             visualLayout: currentVisualLayout
           });
           loaded = true;
@@ -391,7 +392,7 @@
             !controller ||
             role === 'viewer' ||
             controller.code.toString() !== before.code ||
-            controller.config.toString() !== before.config
+            safeConfigText(controller.config.toString()) !== before.config
           )
             return false;
           if (after.resetView) updateCodeStore({ pan: undefined, zoom: undefined });

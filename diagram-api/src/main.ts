@@ -26,6 +26,10 @@ async function bootstrap() {
       ),
     });
   app.useWebSocketAdapter(wsAdapter);
+  // Behind proxies, request.ip is only the visitor's when the hops are known.
+  app.set('trust proxy', config.get<number>('TRUST_PROXY_HOPS', 0));
+  // Saves open documents when a deployment stops the process.
+  app.enableShutdownHooks(undefined, { useProcessExit: true });
   app.setGlobalPrefix('api');
   app.use(helmet());
   app.use(cookieParser());

@@ -1,4 +1,5 @@
 import { render as renderMermaid } from '$lib/util/mermaid';
+import { silentlySanitizeConfig } from '$lib/util/sanitize';
 import type { MermaidConfig } from 'mermaid';
 import { exportErSql } from '$/sql/mermaidSql';
 import type { SqlDialect } from '$/sql/types';
@@ -355,7 +356,7 @@ export const exportDiagram = async (
   if (rasterSvg.querySelector('foreignObject')) {
     let config: MermaidConfig;
     try {
-      config = JSON.parse(options.config) as MermaidConfig;
+      config = silentlySanitizeConfig(JSON.parse(options.config) as MermaidConfig);
     } catch {
       throw new Error('The current Mermaid configuration is not valid JSON.');
     }

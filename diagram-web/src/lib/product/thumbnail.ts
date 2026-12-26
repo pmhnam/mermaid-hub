@@ -1,8 +1,8 @@
 import { render } from '$/util/mermaid';
 import { diagramForAppearance } from '$/util/diagramAppearance';
+import { silentlySanitizeConfig } from '$/util/sanitize';
 import type { VisualLayout } from '$/visual/layout';
 import { embedPictures, picturesOf } from '$/visual/pictures';
-import type { MermaidConfig } from 'mermaid';
 import { getSvgDimensions } from './export';
 import { drawingFromSvg } from './offscreenDrawing';
 
@@ -23,20 +23,12 @@ const cache = new Map<string, Picture>();
 let count = 0;
 let last: Promise<unknown> = Promise.resolve();
 
-const parseConfig = (config: string): MermaidConfig => {
-  try {
-    return JSON.parse(config || '{}') as MermaidConfig;
-  } catch {
-    return {};
-  }
-};
-
 const draw = async (
   { code, config, visualLayout }: ThumbnailSource,
   appearance: 'dark' | 'light'
 ): Promise<string> => {
   const id = `thumbnail-${++count}`;
-  const shown = diagramForAppearance(code, parseConfig(config), appearance);
+  const shown = diagramForAppearance(code, silentlySanitizeConfig(config), appearance);
   try {
     const { diagramType, svg } = await render(
       { ...shown.config, suppressErrorRendering: true },

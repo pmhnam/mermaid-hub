@@ -131,7 +131,7 @@ describe('YdocManagerService lifecycle', () => {
     } as unknown as ConfigService;
     const manager = new YdocManagerService(
       repository as never,
-      {} as never,
+      { query: vi.fn() } as never,
       config,
     );
     const first = client();
@@ -156,7 +156,7 @@ describe('YdocManagerService lifecycle', () => {
       }),
     );
     expect(manager.isRoomActive('diagram-1')).toBe(false);
-    await manager.onApplicationShutdown();
+    await manager.beforeApplicationShutdown();
   });
 
   it('disconnects a user from every affected active room', async () => {
@@ -178,7 +178,7 @@ describe('YdocManagerService lifecycle', () => {
     } as unknown as ConfigService;
     const manager = new YdocManagerService(
       repository as never,
-      {} as never,
+      { query: vi.fn() } as never,
       config,
     );
     const first = client();
@@ -199,7 +199,7 @@ describe('YdocManagerService lifecycle', () => {
       4403,
       'Diagram permission changed',
     );
-    await manager.onApplicationShutdown();
+    await manager.beforeApplicationShutdown();
   });
 
   it('creates at most one checkpoint per interval while autosaves create none', async () => {
@@ -236,6 +236,7 @@ describe('YdocManagerService lifecycle', () => {
       }),
     };
     const dataSource = {
+      query: vi.fn(),
       transaction: vi.fn(async (operation) => operation(transactionManager)),
     };
     const config = {
@@ -280,7 +281,7 @@ describe('YdocManagerService lifecycle', () => {
 
     await vi.advanceTimersByTimeAsync(100);
     expect(versionSaves).toHaveLength(1);
-    await manager.onApplicationShutdown();
+    await manager.beforeApplicationShutdown();
     source.destroy();
     vi.useRealTimers();
   });
@@ -314,7 +315,7 @@ describe('saving a room', () => {
     };
     const manager = new YdocManagerService(
       repository as never,
-      {} as never,
+      { query: vi.fn() } as never,
       {
         get: vi.fn((_key: string, fallback: number) => fallback),
       } as unknown as ConfigService,
@@ -344,7 +345,7 @@ describe('saving a room', () => {
     const room = await open({});
     await room.close();
     expect(room.update).not.toHaveBeenCalled();
-    await room.manager.onApplicationShutdown();
+    await room.manager.beforeApplicationShutdown();
     expect(room.update).not.toHaveBeenCalled();
   });
 
@@ -354,7 +355,7 @@ describe('saving a room', () => {
     await room.close();
     expect(room.update).toHaveBeenCalledOnce();
     expect(room.update.mock.calls[0][1].currentContent).toContain('%% note');
-    await room.manager.onApplicationShutdown();
+    await room.manager.beforeApplicationShutdown();
     expect(room.update).toHaveBeenCalledOnce();
   });
 
@@ -373,7 +374,7 @@ describe('saving a room', () => {
     const room = await open(row);
     await room.close();
     expect(room.update).toHaveBeenCalledOnce();
-    await room.manager.onApplicationShutdown();
+    await room.manager.beforeApplicationShutdown();
   });
 
   it('stores a seeded document while it is still open', async () => {
@@ -390,7 +391,7 @@ describe('saving a room', () => {
 
     await room.close();
     expect(room.update).toHaveBeenCalledOnce();
-    await room.manager.onApplicationShutdown();
+    await room.manager.beforeApplicationShutdown();
     vi.useRealTimers();
   });
 
@@ -401,15 +402,15 @@ describe('saving a room', () => {
     });
     await room.close();
     expect(room.update).not.toHaveBeenCalled();
-    await room.manager.onApplicationShutdown();
+    await room.manager.beforeApplicationShutdown();
   });
 
   it('tries again after a failed write', async () => {
     const room = await open({});
     room.update.mockRejectedValueOnce(new Error('database is away'));
     await room.edit('%% note\n');
-    await expect(room.close()).rejects.toThrow('database is away');
-    await room.manager.onApplicationShutdown();
+    await room.close();
+    await room.manager.beforeApplicationShutdown();
     expect(room.update).toHaveBeenCalledTimes(2);
     expect(room.update.mock.calls[1][1].currentContent).toContain('%% note');
   });
@@ -422,6 +423,155 @@ describe('saving a room', () => {
       visualLayout: null,
     });
     expect(room.update).toHaveBeenCalledOnce();
-    await room.manager.onApplicationShutdown();
+    await room.manager.beforeApplicationShutdown();
+  });
+});
+
+describe('YdocManagerService persistence', () => {
+  const DEBOUNCE_MS = 3_000;
+
+  function setup(yjsState: Buffer | null = null) {
+    const row = Object.assign(new Diagram(), {
+      id: 'diagram-1',
+      currentContent: 'A-->B',
+      currentConfig: '{}',
+      visualLayout: null,
+      yjsState,
+    });
+    const repository = {
+      findOne: vi.fn(async () => Object.assign(new Diagram(), row)),
+      update: vi.fn(async (_id: string, values: Partial<Diagram>) => {
+        Object.assign(row, values);
+      }),
+    };
+    const dataSource = {
+      query: vi.fn(async (_sql: string, [, state]: [string, Buffer]) => {
+        row.yjsState = state;
+      }),
+    };
+    const config = {
+      get: vi.fn((_key: string, fallback: number) => fallback),
+    } as unknown as ConfigService;
+    const start = () =>
+      new YdocManagerService(repository as never, dataSource as never, config);
+    return { repository, dataSource, row, start };
+  }
+
+  async function type(
+    manager: YdocManagerService,
+    diagramId: string,
+    socket: WebSocket,
+    text: string,
+    source = new Y.Doc(),
+  ) {
+    source.getText('code').insert(0, text);
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, 0);
+    syncProtocol.writeUpdate(encoder, Y.encodeStateAsUpdate(source));
+    await manager.handleMessage(
+      diagramId,
+      socket,
+      Buffer.from(encoding.toUint8Array(encoder)),
+    );
+  }
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('keeps one history for a diagram opened before and after a crash', async () => {
+    const { row, start } = setup();
+    await start().connect('diagram-1', client(), 'user', ResourceRole.Editor);
+    const tab = new Y.Doc();
+    Y.applyUpdate(tab, row.yjsState!);
+
+    // The first process is gone without having saved anything else.
+    const server = createDocumentFromDiagram(row);
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(tab));
+    expect(readDocumentState(server).content).toBe('A-->B');
+  });
+
+  it('does not rewrite a history that exists', async () => {
+    const doc = new Y.Doc();
+    doc.getText('code').insert(0, 'kept');
+    const { dataSource, start } = setup(
+      Buffer.from(Y.encodeStateAsUpdate(doc)),
+    );
+    await start().connect('diagram-1', client(), 'user', ResourceRole.Editor);
+    expect(dataSource.query).not.toHaveBeenCalled();
+  });
+
+  it('continues the history a returning tab holds when a version is restored', () => {
+    const { row, start } = setup();
+    const tab = createDocumentFromDiagram(row);
+    row.yjsState = Buffer.from(Y.encodeStateAsUpdate(tab));
+    row.yjsState = start().replacePersistedState(row, {
+      content: 'restored',
+      config: '{}',
+      visualLayout: null,
+    });
+    const server = createDocumentFromDiagram(row);
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(tab));
+    expect(readDocumentState(server).content).toBe('restored');
+  });
+
+  it('saves during steady typing instead of waiting for a pause', async () => {
+    const { repository, start } = setup();
+    const manager = start();
+    const socket = client();
+    const source = new Y.Doc();
+    await manager.connect('diagram-1', socket, 'user', ResourceRole.Editor);
+    for (let second = 0; second < 11; second += 1) {
+      await type(manager, 'diagram-1', socket, 'x', source);
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    expect(repository.update).toHaveBeenCalledOnce();
+    await manager.beforeApplicationShutdown();
+  });
+
+  it('keeps an abandoned room until its changes are saved', async () => {
+    const { repository, row, start } = setup();
+    const manager = start();
+    const socket = client();
+    await manager.connect('diagram-1', socket, 'user', ResourceRole.Editor);
+    await type(manager, 'diagram-1', socket, 'unsaved ');
+    repository.update.mockRejectedValue(new Error('database is down'));
+
+    await expect(
+      manager.disconnect('diagram-1', socket),
+    ).resolves.toBeUndefined();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(row.currentContent).toBe('A-->B');
+
+    repository.update.mockImplementation(async (_id, values) => {
+      Object.assign(row, values);
+    });
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    expect(row.currentContent).toContain('unsaved ');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('saves every room on shutdown even when one of them fails', async () => {
+    const { repository, start } = setup();
+    const manager = start();
+    const sockets = [client(), client()];
+    await manager.connect('diagram-1', sockets[0], 'user', ResourceRole.Editor);
+    await manager.connect('diagram-2', sockets[1], 'user', ResourceRole.Editor);
+    await type(manager, 'diagram-1', sockets[0], 'x');
+    await type(manager, 'diagram-2', sockets[1], 'x');
+    repository.update.mockRejectedValueOnce(new Error('database is down'));
+
+    await manager.beforeApplicationShutdown();
+
+    expect(repository.update.mock.calls.map(([id]) => id)).toEqual([
+      'diagram-1',
+      'diagram-2',
+    ]);
+    for (const socket of sockets) {
+      expect(socket.close).toHaveBeenCalledWith(1012, 'Server is restarting');
+    }
+    await expect(
+      manager.connect('diagram-1', client(), 'user', ResourceRole.Editor),
+    ).rejects.toThrow('shutting down');
   });
 });

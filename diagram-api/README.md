@@ -26,6 +26,7 @@ Important environment settings:
 - `JWT_ACCESS_SECRET`: random secret of at least 32 characters.
 - `DB_MIGRATIONS_RUN`: set to `true` to run migrations during application startup.
 - `COOKIE_SECURE`: set to `true` when serving over HTTPS.
+- `TRUST_PROXY_HOPS`: number of reverse proxies in front of the API; defaults to `0`. Sign-in attempts are limited per visitor address, so with too low a number all visitors share one limit, and with too high a number visitors can make up their address.
 - `COLLABORATION_SAVE_DEBOUNCE_MS`: delay before live Yjs state is persisted; persistence does not create a version.
 - `COLLABORATION_CHECKPOINT_INTERVAL_MS`: fixed interval after the first uncheckpointed live edit before an automatic version is created; defaults to 20 minutes (`1200000`).
 - `COLLABORATION_IDLE_TIMEOUT_MS`: time an empty in-memory collaboration room remains cached.

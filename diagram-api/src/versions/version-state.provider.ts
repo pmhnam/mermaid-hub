@@ -28,6 +28,14 @@ export class VersionStateProvider {
     };
   }
 
+  /** The persisted Yjs state once the diagram's document becomes `state`. */
+  replacePersistedState(
+    _diagram: Diagram,
+    _state: DiagramDocumentState,
+  ): Buffer | null {
+    return null;
+  }
+
   isRoomActive(_diagramId: string): boolean {
     return false;
   }

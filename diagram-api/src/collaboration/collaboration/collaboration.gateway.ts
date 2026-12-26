@@ -75,6 +75,14 @@ export class CollaborationGateway
     const context = this.connections.get(client);
     if (!context) return;
     this.connections.delete(client);
-    await this.documents.disconnect(context.diagramId, client);
+    try {
+      await this.documents.disconnect(context.diagramId, client);
+    } catch (error) {
+      // Nest does not await this hook: a rejection would end the process.
+      this.logger.error(
+        `Failed to leave collaboration room ${context.diagramId}`,
+        error instanceof Error ? error.stack : undefined,
+      );
+    }
   }
 }

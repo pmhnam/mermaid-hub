@@ -3,6 +3,7 @@
   import { Button } from '$/components/ui/button';
   import EmbedView from '$/components/EmbedView.svelte';
   import { PanZoomState } from '$/util/panZoom';
+  import { silentlySanitizeConfig } from '$/util/sanitize';
   import { createVersionDiff } from './version-diff';
   import type { DiagramVersion, DiagramVersionSummary } from './types';
   import { mode } from 'mode-watcher';
@@ -53,13 +54,7 @@
   });
   const camera = new PanZoomState();
   let tab = $state<'preview' | 'changes'>('changes');
-  const configuration = $derived.by(() => {
-    try {
-      return JSON.parse(selected?.config || '{}');
-    } catch {
-      return {};
-    }
-  });
+  const configuration = $derived(silentlySanitizeConfig(selected?.config));
 </script>
 
 {#if open}

@@ -14,7 +14,7 @@ import {
 } from './errorHandling';
 import { parse } from './mermaid';
 import { readJSON, writeJSON } from './persist.svelte';
-import { findUnsafeConfigPaths, stripConfigPaths } from './sanitize';
+import { findUnsafeConfigPaths, safeConfigText, stripConfigPaths } from './sanitize';
 import { deserializeState, pakoSerde, serializeState } from './serde';
 import { errorDebug, formatJSON } from './util';
 import { updateMermaidDocumentLayout, type LayoutEngine } from '$lib/visual/layout';
@@ -37,6 +37,8 @@ const CODE_STORE_KEY = 'codeStore';
 // The single mutable input state; only update() below may write to it.
 // The fallback is cloned so mutations never write through to defaultState.
 const input = $state<State>(readJSON(CODE_STORE_KEY, { ...defaultState }));
+// The stored diagram may come from someone else, and nobody is asked about it here.
+if (typeof input.mermaid === 'string') input.mermaid = safeConfigText(input.mermaid);
 
 // inputState is shared externally when exporting via URL, History, etc.
 // It is reactive for reads; the read-only type keeps writes inside this

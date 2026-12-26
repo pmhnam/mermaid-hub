@@ -22,6 +22,8 @@ services:
     restart: unless-stopped
     environment:
       COOKIE_SECURE: "true"
+      # Cloudflare Tunnel and the nginx in the web container.
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-2}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}

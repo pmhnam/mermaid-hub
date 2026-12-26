@@ -41,13 +41,19 @@ function getUnsafePaths(object: object, unsafeKeys: string[], path: string[] = [
 }
 
 /**
+ * Lets the config decide what survives sanitizing. Mermaid applies it to labels as is, so with
+ * HTML labels off it runs scripts even at the strict `securityLevel`.
+ */
+const SANITIZER_KEY = 'dompurifyConfig';
+
+/**
  * Finds unsafe paths in the config that differ from mermaid's own defaults.
  *
  * @param config - The Mermaid configuration to check.
  * @returns List of unsafe paths.
  */
 export const findUnsafeConfigPaths = (config: MermaidConfig): string[][] => {
-  const secureKeys = defaultMermaidConfig.secure ?? [];
+  const secureKeys = [...(defaultMermaidConfig.secure ?? []), SANITIZER_KEY];
   return getUnsafePaths(config, secureKeys).filter((path) => {
     return lodashGet(config, path) !== lodashGet(defaultMermaidConfig, path);
   });
@@ -91,6 +97,27 @@ export const silentlySanitizeConfig = (
   } else if (config) {
     parsed = config;
   }
+  // JSON such as `null` is valid too, but is not a configuration.
+  if (typeof parsed !== 'object' || parsed === null) return {};
   stripConfigPaths(parsed, findUnsafeConfigPaths(parsed));
   return parsed;
+};
+
+/**
+ * The text of a config someone else may have written, made safe to draw with. Text without
+ * unsafe settings is returned untouched, and so is text that is not valid JSON: that is
+ * reported as an error and never drawn.
+ */
+export const safeConfigText = (config: string): string => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(config);
+  } catch {
+    return config;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return config;
+  const unsafePaths = findUnsafeConfigPaths(parsed as MermaidConfig);
+  if (unsafePaths.length === 0) return config;
+  stripConfigPaths(parsed as MermaidConfig, unsafePaths);
+  return JSON.stringify(parsed, null, 2);
 };
